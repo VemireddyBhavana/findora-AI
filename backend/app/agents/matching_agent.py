@@ -59,6 +59,51 @@ class MatchingAgent(BaseAgent):
         "Enforce contradiction caps when item types conflict and generate grounded explanations.",
     ]
 
+    @staticmethod
+    def _accumulate_context_signals(
+        context_cmp: ContextComparisonResult | None,
+        context_failed: bool,
+        available_evidence: list[str],
+        missing_evidence: list[str],
+        matching_evidence: list[str],
+        conflicting_evidence: list[str],
+    ) -> tuple[float | None, float | None, float | None, float, float]:
+        """Collect description, location, and time scores with exact weights."""
+        if context_failed or context_cmp is None:
+            failed_weight = (
+                DEFAULT_WEIGHTS["description"]
+                + DEFAULT_WEIGHTS["location"]
+                + DEFAULT_WEIGHTS["time"]
+            )
+            conflicting_evidence.append(
+                "Contextual description comparison failed during AI execution."
+            )
+            return None, None, None, 0.0, failed_weight
+
+        desc_score = round(max(0.0, min(100.0, float(context_cmp.description_similarity))), 2)
+        weighted_sum = desc_score * DEFAULT_WEIGHTS["description"]
+        active_weight = DEFAULT_WEIGHTS["description"]
+        available_evidence.append("description")
+
+        loc_score: float | None = None
+        if context_cmp.location_similarity is not None:
+            loc_score = round(max(0.0, min(100.0, float(context_cmp.location_similarity))), 2)
+            weighted_sum += loc_score * DEFAULT_WEIGHTS["location"]
+            active_weight += DEFAULT_WEIGHTS["location"]
+            available_evidence.append("location")
+
+        time_score: float | None = None
+        if context_cmp.time_similarity is not None:
+            time_score = round(max(0.0, min(100.0, float(context_cmp.time_similarity))), 2)
+            weighted_sum += time_score * DEFAULT_WEIGHTS["time"]
+            active_weight += DEFAULT_WEIGHTS["time"]
+            available_evidence.append("time")
+
+        matching_evidence.extend(context_cmp.matching_evidence)
+        conflicting_evidence.extend(context_cmp.conflicting_evidence)
+        missing_evidence.extend(context_cmp.missing_evidence)
+        return desc_score, loc_score, time_score, weighted_sum, active_weight
+
     def evaluate_pair(
         self,
         *,
@@ -78,13 +123,8 @@ class MatchingAgent(BaseAgent):
 
         weighted_sum = 0.0
         active_weight_total = 0.0
-
         img_score: float | None = None
-        desc_score: float | None = None
-        loc_score: float | None = None
-        time_score: float | None = None
 
-        # 1. Visual evidence (distinguish missing image from failed analysis)
         if vision_failed:
             active_weight_total += DEFAULT_WEIGHTS["image"]
             conflicting_evidence.append(
@@ -102,41 +142,19 @@ class MatchingAgent(BaseAgent):
                 "Image similarity unavailable because one or both reports lack an image; weight redistributed across remaining evidence."
             )
 
-        # 2. Contextual evidence (description, location, time)
-        if context_failed or context_cmp is None:
-            active_weight_total += (
-                DEFAULT_WEIGHTS["description"]
-                + DEFAULT_WEIGHTS["location"]
-                + DEFAULT_WEIGHTS["time"]
-            )
-            conflicting_evidence.append(
-                "Contextual description comparison failed during AI execution."
-            )
-        else:
-            desc_score = round(max(0.0, min(100.0, float(context_cmp.description_similarity))), 2)
-            weighted_sum += desc_score * DEFAULT_WEIGHTS["description"]
-            active_weight_total += DEFAULT_WEIGHTS["description"]
-            available_evidence.append("description")
-
-            if context_cmp.location_similarity is not None:
-                loc_score = round(max(0.0, min(100.0, float(context_cmp.location_similarity))), 2)
-                weighted_sum += loc_score * DEFAULT_WEIGHTS["location"]
-                active_weight_total += DEFAULT_WEIGHTS["location"]
-                available_evidence.append("location")
-
-            if context_cmp.time_similarity is not None:
-                time_score = round(max(0.0, min(100.0, float(context_cmp.time_similarity))), 2)
-                weighted_sum += time_score * DEFAULT_WEIGHTS["time"]
-                active_weight_total += DEFAULT_WEIGHTS["time"]
-                available_evidence.append("time")
-
-            matching_evidence.extend(context_cmp.matching_evidence)
-            conflicting_evidence.extend(context_cmp.conflicting_evidence)
-            missing_evidence.extend(context_cmp.missing_evidence)
+        desc_score, loc_score, time_score, ctx_sum, ctx_weight = self._accumulate_context_signals(
+            context_cmp,
+            context_failed,
+            available_evidence,
+            missing_evidence,
+            matching_evidence,
+            conflicting_evidence,
+        )
+        weighted_sum += ctx_sum
+        active_weight_total += ctx_weight
 
         overall_score = 0.0 if active_weight_total <= 0.0 else round(weighted_sum / active_weight_total, 2)
 
-        # Guard against misleading high confidence when item types contradict
         incompatible_types = bool(context_cmp and not context_cmp.items_compatible)
         low_visual_type_match = img_score is not None and img_score < 30.0
         if incompatible_types or (desc_score is not None and desc_score < 30.0 and low_visual_type_match):
@@ -144,7 +162,6 @@ class MatchingAgent(BaseAgent):
             if "Conflicting item type or core description." not in conflicting_evidence:
                 conflicting_evidence.append("Conflicting item type or core description.")
 
-        # Require sufficient evidence before awarding Strong potential match
         if len(available_evidence) < 2 and overall_score >= 85.0:
             overall_score = 84.0
 

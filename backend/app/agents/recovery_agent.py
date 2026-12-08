@@ -256,6 +256,41 @@ class RecoveryAgent(BaseAgent):
             db.commit()
         return len(active_tokens)
 
+    @staticmethod
+    def _assert_scanner_authorized(claim: OwnershipClaim, scanner: User) -> None:
+        """Enforce non-claimant custodian/admin authorization for token redemption."""
+        if scanner.id == claim.claimant_id:
+            raise RecoveryError(
+                "Claimants cannot self-redeem their own recovery token. Only the finder or administrator may confirm handover.",
+                status_code=403,
+            )
+        if scanner.role != "admin" and scanner.id != claim.finder_id:
+            raise RecoveryError(
+                "You are not authorized to validate recovery handover for this item.",
+                status_code=403,
+            )
+
+    @staticmethod
+    def _assert_token_active(token_row: RecoveryToken, claim: OwnershipClaim) -> None:
+        """Verify recovery token and claim eligibility states cleanly."""
+        if token_row.revoked_at is not None:
+            raise RecoveryError("Recovery token has been revoked.", status_code=400)
+        if token_row.used_at is not None:
+            raise RecoveryError("Recovery token has already been used.", status_code=409)
+        exp = _as_utc(token_row.expires_at)
+        if exp is None or exp <= utc_now():
+            raise RecoveryError(
+                "Recovery token has expired. Ask the claimant to regenerate a fresh QR code.",
+                status_code=400,
+            )
+        if claim.claim_status == "recovered":
+            raise RecoveryError("This ownership claim has already been recovered.", status_code=409)
+        if claim.claim_status not in ("approved", "recovery_ready"):
+            raise RecoveryError(
+                f"Claim status '{claim.claim_status}' is not eligible for recovery handover.",
+                status_code=400,
+            )
+
     def _validate_token_internal(
         self, db: Session, *, raw_token: str, scanner: User
     ) -> tuple[RecoveryToken, OwnershipClaim, LostItem, FoundItem, Match]:
@@ -271,16 +306,6 @@ class RecoveryAgent(BaseAgent):
         if not token_row:
             raise RecoveryError("Recovery token is invalid or unrecognized.", status_code=404)
 
-        if token_row.revoked_at is not None:
-            raise RecoveryError("Recovery token has been revoked.", status_code=400)
-
-        if token_row.used_at is not None:
-            raise RecoveryError("Recovery token has already been used.", status_code=409)
-
-        exp = _as_utc(token_row.expires_at)
-        if exp is None or exp <= utc_now():
-            raise RecoveryError("Recovery token has expired. Ask the claimant to regenerate a fresh QR code.", status_code=400)
-
         claim = (
             db.query(OwnershipClaim)
             .filter(OwnershipClaim.id == token_row.claim_id)
@@ -289,30 +314,8 @@ class RecoveryAgent(BaseAgent):
         if not claim:
             raise RecoveryError("Associated ownership claim not found.", status_code=404)
 
-        if claim.claim_status == "recovered":
-            raise RecoveryError(
-                "This ownership claim has already been recovered.",
-                status_code=409,
-            )
-
-        if claim.claim_status not in ("approved", "recovery_ready"):
-            raise RecoveryError(
-                f"Claim status '{claim.claim_status}' is not eligible for recovery handover.",
-                status_code=400,
-            )
-
-        # Claimant CANNOT redeem their own token as custodian
-        if scanner.id == claim.claimant_id:
-            raise RecoveryError(
-                "Claimants cannot self-redeem their own recovery token. Only the finder or administrator may confirm handover.",
-                status_code=403,
-            )
-
-        if scanner.role != "admin" and scanner.id != claim.finder_id:
-            raise RecoveryError(
-                "You are not authorized to validate recovery handover for this item.",
-                status_code=403,
-            )
+        self._assert_token_active(token_row, claim)
+        self._assert_scanner_authorized(claim, scanner)
 
         found_item = db.query(FoundItem).filter(FoundItem.id == claim.found_item_id).first()
         lost_item = db.query(LostItem).filter(LostItem.id == claim.lost_item_id).first()

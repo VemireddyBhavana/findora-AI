@@ -108,35 +108,51 @@ class GeminiService:
                 "message": "Gemini API connection verified.",
             }
 
-        try:
-            client = self._create_client(timeout_seconds=15)
-            client.models.generate_content(
-                model=self._model,
-                contents="OK",
-                config=types.GenerateContentConfig(max_output_tokens=4),
-            )
-            self._verified_model = self._model
-            self._verified_at = time.monotonic()
-            return {
-                "configured": True,
-                "model_configured": True,
-                "model": self._model,
-                "operational": True,
-                "status": "operational",
-                "message": "Gemini API connection verified.",
-            }
-        except Exception as exc:
-            self._verified_model = None
-            self._verified_at = 0.0
-            error_type = type(exc).__name__
-            return {
-                "configured": True,
-                "model_configured": True,
-                "model": self._model,
-                "operational": False,
-                "status": "unavailable",
-                "message": f"Gemini API verification failed ({error_type}). Check API key and model configuration.",
-            }
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                client = self._create_client(timeout_seconds=15)
+                client.models.generate_content(
+                    model=self._model,
+                    contents="OK",
+                    config=types.GenerateContentConfig(max_output_tokens=4),
+                )
+                self._verified_model = self._model
+                self._verified_at = time.monotonic()
+                return {
+                    "configured": True,
+                    "model_configured": True,
+                    "model": self._model,
+                    "operational": True,
+                    "status": "operational",
+                    "message": "Gemini API connection verified.",
+                }
+            except (
+                GeminiExecutionError,
+                genai_errors.APIError,
+                httpx.HTTPError,
+                TimeoutError,
+                ConnectionError,
+                OSError,
+                ValueError,
+            ) as exc:
+                last_exc = exc
+                if attempt == 0 and self._is_retryable_exception(exc):
+                    time.sleep(0.5)
+                    continue
+                break
+
+        self._verified_model = None
+        self._verified_at = 0.0
+        error_type = type(last_exc).__name__ if last_exc else "GeminiError"
+        return {
+            "configured": True,
+            "model_configured": True,
+            "model": self._model,
+            "operational": False,
+            "status": "unavailable",
+            "message": f"Gemini API verification failed ({error_type}). Check API key and model configuration.",
+        }
 
     @staticmethod
     def _is_retryable_exception(exc: Exception) -> bool:

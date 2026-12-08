@@ -45,6 +45,60 @@ def _gcs_blob_name(filename: str) -> str:
     return f"uploads/{filename}"
 
 
+def _sanitize_image_bytes(raw_bytes: bytes) -> tuple[str, bytes]:
+    """Verify binary image payload, strip EXIF/GPS metadata, and return (ext, clean_bytes)."""
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        img.verify()
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        detected_format = (img.format or "").upper()
+        if detected_format not in ALLOWED_FORMATS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported image binary format. Accepted: JPG, PNG, WEBP.",
+            )
+        if img.width > MAX_IMAGE_DIMENSION or img.height > MAX_IMAGE_DIMENSION:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Image dimensions exceed maximum allowed ({MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}).",
+            )
+
+        clean_img = ImageOps.exif_transpose(img)
+        if detected_format == "JPEG" and clean_img.mode not in ("RGB", "L"):
+            clean_img = clean_img.convert("RGB")
+        elif detected_format in ("PNG", "WEBP") and clean_img.mode == "P":
+            clean_img = clean_img.convert("RGBA")
+
+        stripped = Image.new(clean_img.mode, clean_img.size)
+        stripped.paste(clean_img)
+
+        ext = ALLOWED_FORMATS[detected_format]
+        out_buf = io.BytesIO()
+        save_kwargs = {"format": detected_format}
+        if detected_format == "JPEG":
+            save_kwargs["quality"] = 90
+        stripped.save(out_buf, **save_kwargs)
+        return ext, out_buf.getvalue()
+
+
+def _store_image_payload(filename: str, ext: str, payload_bytes: bytes) -> None:
+    """Persist sanitized image bytes to GCS if configured, or local UPLOAD_DIR."""
+    bucket = _get_gcs_bucket()
+    if bucket is not None:
+        blob = bucket.blob(_gcs_blob_name(filename))
+        content_type = MIME_BY_EXT.get(f".{ext}", "application/octet-stream")
+        blob.upload_from_string(payload_bytes, content_type=content_type)
+        return
+
+    settings.upload_path.mkdir(parents=True, exist_ok=True)
+    dest = (settings.upload_path / filename).resolve()
+    if dest.parent != settings.upload_path.resolve():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid storage destination.",
+        )
+    dest.write_bytes(payload_bytes)
+
+
 async def validate_and_save_image(file: UploadFile) -> str:
     """Validate image file size, extension, and binary content, strip EXIF, and persist safely.
 
@@ -71,56 +125,10 @@ async def validate_and_save_image(file: UploadFile) -> str:
         )
 
     try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            img.verify()
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            detected_format = (img.format or "").upper()
-            if detected_format not in ALLOWED_FORMATS:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Unsupported image binary format. Accepted: JPG, PNG, WEBP.",
-                )
-            if img.width > MAX_IMAGE_DIMENSION or img.height > MAX_IMAGE_DIMENSION:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Image dimensions exceed maximum allowed ({MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}).",
-                )
-
-            # Transpose per EXIF orientation before creating a clean copy without EXIF/GPS metadata.
-            clean_img = ImageOps.exif_transpose(img)
-            if detected_format == "JPEG" and clean_img.mode not in ("RGB", "L"):
-                clean_img = clean_img.convert("RGB")
-            elif detected_format in ("PNG", "WEBP") and clean_img.mode == "P":
-                clean_img = clean_img.convert("RGBA")
-
-            stripped = Image.new(clean_img.mode, clean_img.size)
-            stripped.paste(clean_img)
-
-            ext = ALLOWED_FORMATS[detected_format]
-            filename = f"{uuid.uuid4().hex}.{ext}"
-            out_buf = io.BytesIO()
-            save_kwargs = {"format": detected_format}
-            if detected_format == "JPEG":
-                save_kwargs["quality"] = 90
-            stripped.save(out_buf, **save_kwargs)
-            payload_bytes = out_buf.getvalue()
-
-            bucket = _get_gcs_bucket()
-            if bucket is not None:
-                blob = bucket.blob(_gcs_blob_name(filename))
-                content_type = MIME_BY_EXT.get(f".{ext}", "application/octet-stream")
-                blob.upload_from_string(payload_bytes, content_type=content_type)
-                return filename
-
-            settings.upload_path.mkdir(parents=True, exist_ok=True)
-            dest = (settings.upload_path / filename).resolve()
-            if dest.parent != settings.upload_path.resolve():
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Invalid storage destination.",
-                )
-            dest.write_bytes(payload_bytes)
-            return filename
+        ext, payload_bytes = _sanitize_image_bytes(raw_bytes)
+        filename = f"{uuid.uuid4().hex}.{ext}"
+        _store_image_payload(filename, ext, payload_bytes)
+        return filename
     except HTTPException:
         raise
     except (UnidentifiedImageError, OSError, ValueError) as exc:
