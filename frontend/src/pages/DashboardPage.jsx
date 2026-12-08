@@ -297,6 +297,78 @@ export default function DashboardPage() {
         </Card>
       </section>
 
+      {/* Investigation, Match Score & Agent Execution Analytics */}
+      <section className="grid gap-6 lg:grid-cols-2">
+        <Card
+          title="Match Similarity & Investigation Status"
+          subtitle="Real distributions computed from SQLite matches & investigations"
+          action={
+            <Badge variant="primary">
+              Recovery Rate:{' '}
+              {stats?.recovery_rate !== null && stats?.recovery_rate !== undefined
+                ? `${stats.recovery_rate}% (${stats.completed_recoveries}/${stats.total_claims} claims)`
+                : 'N/A (0 claims)'}
+            </Badge>
+          }
+        >
+          {!stats?.match_score_distribution?.length && !stats?.investigation_status_distribution?.length ? (
+            <EmptyState
+              icon={Sparkles}
+              title="No Match or Investigation Analytics Yet"
+              description="Submit reports to trigger investigations and populate real match score bands."
+            />
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={
+                    stats.match_score_distribution?.length
+                      ? stats.match_score_distribution
+                      : stats.investigation_status_distribution.map((x) => ({
+                          bucket: x.status,
+                          count: x.count,
+                        }))
+                  }
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Records" fill="#6D28D9" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+
+        <Card
+          title="AI Agent Execution Telemetry"
+          subtitle="Completed vs failed runs per agent from persisted AgentLog rows"
+        >
+          {!stats?.agent_execution_stats?.length ? (
+            <EmptyState
+              icon={Bot}
+              title="No Agent Execution Telemetry Yet"
+              description="Real agent run counts and durations appear after the first investigation."
+            />
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.agent_execution_stats}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="agent_name" tick={{ fontSize: 10, fill: '#64748B' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="completed_runs" name="Completed" fill="#16A34A" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="failed_runs" name="Failed" fill="#DC2626" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+      </section>
+
       {/* Recent Reports & Recent AI Activity */}
       <section className="grid gap-6 lg:grid-cols-2">
         <Card

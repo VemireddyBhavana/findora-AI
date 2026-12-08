@@ -1,14 +1,16 @@
 """Autonomous investigation status, logs, and retry endpoints."""
 
+import csv
+import io
 from typing import List
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.orchestrator import orchestrator_agent
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import AgentLog, Investigation
+from app.models.workflow import AgentLog, Investigation, Match, OwnershipClaim
 from app.schemas.ai import AgentLogResponse, InvestigationResponse
 from app.utils.security import get_current_user
 
@@ -184,4 +186,93 @@ def retry_investigation(
         match_count=new_inv.match_count,
         error_summary=new_inv.error_summary,
         created_at=new_inv.created_at,
+    )
+
+
+@router.get("/{investigation_id}/export")
+def export_investigation_report(
+    investigation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a sanitized CSV report of an authorized investigation (excludes secrets & private answers)."""
+    inv, report_name = _get_authorized_investigation(db, investigation_id, current_user)
+    model_cls = LostItem if inv.trigger_report_type == "lost" else FoundItem
+    trigger_item = db.query(model_cls).filter(model_cls.id == inv.trigger_report_id).first()
+
+    matches = (
+        db.query(Match)
+        .filter(Match.investigation_id == inv.investigation_id)
+        .order_by(Match.overall_score.desc())
+        .all()
+    )
+    logs = (
+        db.query(AgentLog)
+        .filter(AgentLog.investigation_id == inv.investigation_id)
+        .order_by(AgentLog.id.asc())
+        .all()
+    )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Section", "Reference", "Field/Agent", "Status/Classification", "Score/Duration", "Details", "Timestamp"])
+    writer.writerow([
+        "Investigation",
+        inv.investigation_id,
+        f"{inv.trigger_report_type.upper()}-{inv.trigger_report_id} ({report_name})",
+        inv.investigation_status,
+        f"{inv.candidate_count} candidates / {inv.match_count} matches",
+        inv.error_summary or "Completed cleanly",
+        (inv.completed_at or inv.created_at).isoformat() if (inv.completed_at or inv.created_at) else "",
+    ])
+    if trigger_item:
+        loc = getattr(trigger_item, "last_seen_location", None) or getattr(trigger_item, "found_location", "")
+        writer.writerow([
+            "Trigger Report",
+            f"{inv.trigger_report_type.upper()}-{trigger_item.id}",
+            trigger_item.item_name,
+            trigger_item.status,
+            trigger_item.category,
+            f"Location: {loc}",
+            trigger_item.created_at.isoformat() if trigger_item.created_at else "",
+        ])
+
+    for m in matches:
+        claim = (
+            db.query(OwnershipClaim)
+            .filter(OwnershipClaim.match_id == m.id)
+            .order_by(OwnershipClaim.id.desc())
+            .first()
+        )
+        claim_info = (
+            f"CLAIM-{claim.id}: {claim.claim_status} (verification={claim.verification_status}, recovered={bool(claim.recovered_at)})"
+            if claim
+            else "No active claim"
+        )
+        writer.writerow([
+            "AI Match",
+            f"MATCH-{m.id}",
+            f"LOST-{m.lost_item_id} vs FOUND-{m.found_item_id}",
+            f"{m.match_classification or 'Potential match'} | {claim_info}",
+            f"overall={m.overall_score} | img={m.image_similarity} | desc={m.description_similarity} | loc={m.location_similarity} | time={m.time_similarity}",
+            m.explanation or "",
+            m.created_at.isoformat() if m.created_at else "",
+        ])
+
+    for log in logs:
+        writer.writerow([
+            "Agent Log",
+            inv.investigation_id,
+            log.agent_name,
+            log.status,
+            f"{log.duration_ms} ms" if log.duration_ms is not None else "",
+            f"{log.action}: {log.output_summary or log.error_message or ''}",
+            (log.completed_at or log.started_at).isoformat() if (log.completed_at or log.started_at) else "",
+        ])
+
+    filename = f"findora-investigation-{inv.investigation_id}.csv"
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

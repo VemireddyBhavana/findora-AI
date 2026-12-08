@@ -86,6 +86,27 @@ def _count_found_matches(db: Session, found_id: int) -> int:
     return db.query(Match).filter(Match.found_item_id == found_id).count()
 
 
+def _approx_coord(val: Optional[float]) -> Optional[float]:
+    """Round coordinates to ~110m (3 decimals) on public responses for location privacy."""
+    return round(val, 3) if val is not None else None
+
+
+def _validate_coords(lat: Optional[float], lon: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    if lat is None and lon is None:
+        return None, None
+    if lat is None or lon is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Both latitude and longitude must be provided together.",
+        )
+    if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid map coordinates range.",
+        )
+    return round(lat, 6), round(lon, 6)
+
+
 def _serialize_lost_public(item: LostItem, match_count: int = 0) -> LostItemPublicResponse:
     return LostItemPublicResponse(
         id=item.id,
@@ -97,6 +118,8 @@ def _serialize_lost_public(item: LostItem, match_count: int = 0) -> LostItemPubl
         colour=item.colour,
         brand=item.brand,
         last_seen_location=item.last_seen_location,
+        latitude=_approx_coord(item.latitude),
+        longitude=_approx_coord(item.longitude),
         date_lost=item.date_lost,
         time_lost=item.time_lost,
         distinguishing_features=item.distinguishing_features,
@@ -125,6 +148,8 @@ def _serialize_found_public(item: FoundItem, match_count: int = 0) -> FoundItemP
         category=item.category,
         description=item.description,
         found_location=item.found_location,
+        latitude=_approx_coord(item.latitude),
+        longitude=_approx_coord(item.longitude),
         date_found=item.date_found,
         time_found=item.time_found,
         image_url=build_image_url(item.image_path),
@@ -153,6 +178,8 @@ def _lost_to_combined(item: LostItem, match_count: int = 0) -> CombinedReportIte
         category=item.category,
         description=item.description,
         location=item.last_seen_location,
+        latitude=_approx_coord(item.latitude),
+        longitude=_approx_coord(item.longitude),
         event_date=item.date_lost,
         event_time=item.time_lost,
         colour=item.colour,
@@ -173,6 +200,8 @@ def _found_to_combined(item: FoundItem, match_count: int = 0) -> CombinedReportI
         category=item.category,
         description=item.description,
         location=item.found_location,
+        latitude=_approx_coord(item.latitude),
+        longitude=_approx_coord(item.longitude),
         event_date=item.date_found,
         event_time=item.time_found,
         item_condition=item.item_condition,
@@ -219,6 +248,8 @@ async def create_lost_report(
     colour: str = Form(..., min_length=1, max_length=60),
     brand: Optional[str] = Form(default=None, max_length=80),
     last_seen_location: str = Form(..., min_length=2, max_length=200),
+    latitude: Optional[float] = Form(default=None),
+    longitude: Optional[float] = Form(default=None),
     date_lost: str = Form(..., min_length=4, max_length=20),
     time_lost: str = Form(..., min_length=3, max_length=20),
     distinguishing_features: Optional[str] = Form(default=None),
@@ -228,6 +259,7 @@ async def create_lost_report(
     db: Session = Depends(get_db),
 ):
     """Create a lost item report (image is optional)."""
+    clean_lat, clean_lon = _validate_coords(latitude, longitude)
     saved_filename: Optional[str] = None
     if image is not None and image.filename:
         saved_filename = await validate_and_save_image(image)
@@ -241,6 +273,8 @@ async def create_lost_report(
             colour=colour.strip(),
             brand=brand.strip() if brand and brand.strip() else None,
             last_seen_location=last_seen_location.strip(),
+            latitude=clean_lat,
+            longitude=clean_lon,
             date_lost=date_lost.strip(),
             time_lost=time_lost.strip(),
             distinguishing_features=(
@@ -275,6 +309,7 @@ async def create_lost_report(
 def list_lost_reports(
     q: Optional[str] = Query(default=None, max_length=120),
     category: Optional[str] = Query(default=None, max_length=60),
+    colour: Optional[str] = Query(default=None, max_length=60),
     location: Optional[str] = Query(default=None, max_length=200),
     report_status: Optional[str] = Query(default=None, alias="status", max_length=40),
     page: int = Query(default=1, ge=1),
@@ -403,6 +438,8 @@ async def create_found_report(
     category: str = Form(..., min_length=2, max_length=60),
     description: str = Form(..., min_length=10),
     found_location: str = Form(..., min_length=2, max_length=200),
+    latitude: Optional[float] = Form(default=None),
+    longitude: Optional[float] = Form(default=None),
     date_found: str = Form(..., min_length=4, max_length=20),
     time_found: str = Form(..., min_length=3, max_length=20),
     item_condition: str = Form(..., min_length=2, max_length=60),
@@ -413,6 +450,7 @@ async def create_found_report(
     db: Session = Depends(get_db),
 ):
     """Create a found item report with isolated confidential ownership details."""
+    clean_lat, clean_lon = _validate_coords(latitude, longitude)
     saved_filename: Optional[str] = None
     if image is not None and image.filename:
         saved_filename = await validate_and_save_image(image)
@@ -424,6 +462,8 @@ async def create_found_report(
             category=category.strip(),
             description=description.strip(),
             found_location=found_location.strip(),
+            latitude=clean_lat,
+            longitude=clean_lon,
             date_found=date_found.strip(),
             time_found=time_found.strip(),
             image_path=saved_filename,
@@ -461,6 +501,7 @@ async def create_found_report(
 def list_found_reports(
     q: Optional[str] = Query(default=None, max_length=120),
     category: Optional[str] = Query(default=None, max_length=60),
+    colour: Optional[str] = Query(default=None, max_length=60),
     location: Optional[str] = Query(default=None, max_length=200),
     report_status: Optional[str] = Query(default=None, alias="status", max_length=40),
     page: int = Query(default=1, ge=1),
@@ -611,6 +652,7 @@ def explore_reports(
     item_type: Literal["all", "lost", "found"] = Query(default="all"),
     q: Optional[str] = Query(default=None, max_length=120),
     category: Optional[str] = Query(default=None, max_length=60),
+    colour: Optional[str] = Query(default=None, max_length=60),
     location: Optional[str] = Query(default=None, max_length=200),
     date_from: Optional[str] = Query(default=None, max_length=20),
     date_to: Optional[str] = Query(default=None, max_length=20),
@@ -637,6 +679,8 @@ def explore_reports(
             )
         if category and category.strip():
             lq = lq.filter(LostItem.category == category.strip())
+        if colour and colour.strip():
+            lq = lq.filter(LostItem.colour.ilike(f"%{colour.strip()}%"))
         if location and location.strip():
             lq = lq.filter(LostItem.last_seen_location.ilike(f"%{location.strip()}%"))
         if date_from and date_from.strip():
@@ -662,6 +706,8 @@ def explore_reports(
             )
         if category and category.strip():
             fq = fq.filter(FoundItem.category == category.strip())
+        if colour and colour.strip():
+            fq = fq.filter(FoundItem.description.ilike(f"%{colour.strip()}%"))
         if location and location.strip():
             fq = fq.filter(FoundItem.found_location.ilike(f"%{location.strip()}%"))
         if date_from and date_from.strip():

@@ -5,6 +5,7 @@ import {
   Bell,
   Camera,
   Cpu,
+  Download,
   FileText,
   QrCode,
   RefreshCw,
@@ -137,6 +138,24 @@ export default function AiInvestigationPage() {
     }
   };
 
+  const handleExportCsv = async () => {
+    if (!selectedInv) return;
+    try {
+      const blob = await investigationService.exportReportCsv(selectedInv.investigation_id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `findora-investigation-${selectedInv.investigation_id}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      addToast({ type: 'success', title: 'Report Downloaded', message: `Exported ${selectedInv.investigation_id} summary as CSV.` });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Export Failed', message: extractApiError(err, 'Could not export investigation report.') });
+    }
+  };
+
   if (loading) {
     return <LoadingSpinner label="Loading multi-agent investigation monitor..." />;
   }
@@ -169,8 +188,7 @@ export default function AiInvestigationPage() {
               Autonomous Multi-Agent Investigation Monitor
             </h2>
             <p className="text-xs text-[#64748B]">
-              Agents 1–5 execute real Gemini &amp; SQLite pipelines; Agents 6–7 remain
-              pending Phase 5.
+              All 7 specialized agents active: Orchestrator, Vision, Context, Matching, Notification, Ownership Verification, and Secure QR Recovery.
             </p>
           </div>
         </div>
@@ -191,7 +209,7 @@ export default function AiInvestigationPage() {
       {/* Visual Workflow Diagram */}
       <Card
         title="Collaborative Agent Workflow"
-        subtitle="Orchestrated execution flow from item report to notification (Phase 4) and verification/recovery (Phase 5)"
+        subtitle="Orchestrated execution flow across all seven Findora AI agents from ingestion to QR recovery"
         action={<Badge variant="primary">7-Agent Architecture</Badge>}
       >
         <div className="flex flex-col items-center gap-3 overflow-x-auto py-2 lg:flex-row lg:justify-between">
@@ -237,6 +255,14 @@ export default function AiInvestigationPage() {
                   </option>
                 ))}
               </select>
+              <Button
+                variant="outline"
+                size="sm"
+                icon={Download}
+                onClick={handleExportCsv}
+              >
+                Download CSV
+              </Button>
               {!isActiveRun && (
                 <Button
                   variant="outline"

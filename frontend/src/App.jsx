@@ -16,6 +16,7 @@ import AiInvestigationPage from './pages/AiInvestigationPage';
 import OwnershipVerificationPage from './pages/OwnershipVerificationPage';
 import ClaimsPage from './pages/ClaimsPage';
 import RecoveryPage from './pages/RecoveryPage';
+import LocationMapPage from './pages/LocationMapPage';
 import AiDetectivePage from './pages/AiDetectivePage';
 import MyReportsPage from './pages/MyReportsPage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -82,6 +83,7 @@ export default function App() {
               <Route path="report-lost" element={<ReportLostPage />} />
               <Route path="report-found" element={<ReportFoundPage />} />
               <Route path="explore" element={<ExploreItemsPage />} />
+              <Route path="map" element={<LocationMapPage />} />
               <Route path="matches" element={<AiMatchesPage />} />
               <Route path="investigation" element={<AiInvestigationPage />} />
               <Route path="verification" element={<OwnershipVerificationPage />} />

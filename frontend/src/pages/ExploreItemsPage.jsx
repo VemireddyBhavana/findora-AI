@@ -28,8 +28,10 @@ import { extractApiError, resolveMediaUrl } from '../services/api';
 export default function ExploreItemsPage() {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get('q') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get('q') || '');
   const [activeTab, setActiveTab] = useState('all'); // all | lost | found
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [colourFilter, setColourFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -44,6 +46,11 @@ export default function ExploreItemsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(id);
+  }, [search]);
+
   const fetchItems = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -54,8 +61,9 @@ export default function ExploreItemsPage() {
         page,
         page_size: 12,
       };
-      if (search.trim()) params.q = search.trim();
+      if (debouncedSearch.trim()) params.q = debouncedSearch.trim();
       if (categoryFilter) params.category = categoryFilter;
+      if (colourFilter.trim()) params.colour = colourFilter.trim();
       if (locationFilter.trim()) params.location = locationFilter.trim();
       if (dateFilter) {
         params.date_from = dateFilter;
@@ -73,10 +81,11 @@ export default function ExploreItemsPage() {
   }, [
     activeTab,
     categoryFilter,
+    colourFilter,
     dateFilter,
+    debouncedSearch,
     locationFilter,
     page,
-    search,
     sortOrder,
     statusFilter,
   ]);
@@ -110,8 +119,10 @@ export default function ExploreItemsPage() {
 
   const clearFilters = () => {
     setSearch('');
+    setDebouncedSearch('');
     setActiveTab('all');
     setCategoryFilter('');
+    setColourFilter('');
     setLocationFilter('');
     setDateFilter('');
     setStatusFilter('');
@@ -224,6 +235,18 @@ export default function ExploreItemsPage() {
             }}
             placeholder="Filter by location..."
             aria-label="Filter by location"
+            className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
+          />
+
+          <input
+            type="text"
+            value={colourFilter}
+            onChange={(e) => {
+              setColourFilter(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Filter by colour..."
+            aria-label="Filter by colour"
             className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
           />
 

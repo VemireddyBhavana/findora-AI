@@ -11,9 +11,12 @@ const ROUTE_META = {
   '/app/report-lost': { title: 'Report Lost Item', breadcrumb: 'Report Lost Item' },
   '/app/report-found': { title: 'Report Found Item', breadcrumb: 'Report Found Item' },
   '/app/explore': { title: 'Explore Items', breadcrumb: 'Explore Items' },
+  '/app/map': { title: 'Location Map', breadcrumb: 'Location Map' },
   '/app/matches': { title: 'AI Matches', breadcrumb: 'AI Matches' },
   '/app/investigation': { title: 'AI Investigation Monitor', breadcrumb: 'AI Investigation' },
   '/app/verification': { title: 'Ownership Verification', breadcrumb: 'Ownership Verification' },
+  '/app/claims': { title: 'Ownership Claims', breadcrumb: 'Ownership Claims' },
+  '/app/recovery': { title: 'Secure Recovery & QR', breadcrumb: 'Recovery & QR' },
   '/app/detective': { title: 'Findora Detective', breadcrumb: 'AI Detective' },
   '/app/my-reports': { title: 'My Reports', breadcrumb: 'My Reports' },
   '/app/notifications': { title: 'Notifications', breadcrumb: 'Notifications' },
@@ -46,7 +49,12 @@ export default function AppLayout() {
 
   useEffect(() => {
     refreshUnreadCount();
-  }, [refreshUnreadCount]);
+    if (!isAuthenticated) return undefined;
+    const timer = setInterval(() => {
+      refreshUnreadCount();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [refreshUnreadCount, isAuthenticated]);
 
   const meta = ROUTE_META[location.pathname] || {
     title: 'Findora AI Workspace',

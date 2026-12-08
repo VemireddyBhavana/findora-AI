@@ -1,7 +1,7 @@
 """LostItem, FoundItem, and ConfidentialOwnershipDetail SQLAlchemy models."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -27,6 +27,8 @@ class LostItem(Base):
     colour = Column(String(60), nullable=False)
     brand = Column(String(80), nullable=True)
     last_seen_location = Column(String(200), nullable=False, index=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
     date_lost = Column(String(20), nullable=False, index=True)
     time_lost = Column(String(20), nullable=False)
     distinguishing_features = Column(Text, nullable=True)
@@ -57,6 +59,8 @@ class FoundItem(Base):
     category = Column(String(60), nullable=False, index=True)
     description = Column(Text, nullable=False)
     found_location = Column(String(200), nullable=False, index=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
     date_found = Column(String(20), nullable=False, index=True)
     time_found = Column(String(20), nullable=False)
     image_path = Column(String(255), nullable=True)

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { AlertCircle, Bot, Send, Sparkles, User } from 'lucide-react';
 import Card from '../components/Card';
 import Button from '../components/Button';
@@ -174,6 +174,14 @@ export default function AiDetectivePage() {
             Send
           </Button>
         </form>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#E2E8F0] pt-3 text-xs">
+          <span className="text-[#64748B]">Quick Jump:</span>
+          <Link to="/app/matches" className="font-semibold text-[#6D28D9] hover:underline">AI Matches</Link>
+          <Link to="/app/claims" className="font-semibold text-[#6D28D9] hover:underline">Ownership Claims</Link>
+          <Link to="/app/recovery" className="font-semibold text-[#6D28D9] hover:underline">Recovery &amp; QR</Link>
+          <Link to="/app/map" className="font-semibold text-[#6D28D9] hover:underline">Location Map</Link>
+        </div>
       </Card>
     </div>
   );

@@ -17,4 +17,10 @@ export const investigationService = {
     const { data } = await apiClient.post(`/api/investigations/retry/${investigationId}`);
     return data;
   },
+  exportReportCsv: async (investigationId) => {
+    const response = await apiClient.get(`/api/investigations/${investigationId}/export`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
 };

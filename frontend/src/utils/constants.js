@@ -124,9 +124,10 @@ export const AGENT_PIPELINE_DEFINITIONS = [
 ];
 
 export const SUGGESTED_CHAT_PROMPTS = [
-  'I lost my wallet near the library.',
-  'Help me find my ID card.',
-  'How do I report a found item?',
-  'How does ownership verification work?',
-  'Check the status of my report.',
+  'Show my potential matches.',
+  'What is my investigation status?',
+  'How can I verify ownership?',
+  'What is my claim status?',
+  'How do I recover my item?',
+  'Show my lost item reports.',
 ];

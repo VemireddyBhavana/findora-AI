@@ -668,6 +668,8 @@ class OrchestratorAgent(BaseAgent):
                             lost_context=lost_ctx,
                             found_public=_public_dict_for_context("found", found_item),
                             found_context=found_ctx,
+                            lost_coords=(lost_item.latitude, lost_item.longitude),
+                            found_coords=(found_item.latitude, found_item.longitude),
                         )
                         _record_log(
                             db,

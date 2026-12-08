@@ -1,5 +1,6 @@
 """Context Agent — normalizes and compares item descriptions, locations, and timestamps."""
 
+import math
 import re
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -65,49 +66,105 @@ def _tokenize_location(text: Optional[str]) -> set[str]:
     return {t for t in tokens if len(t) > 1 and t not in STOP_WORDS}
 
 
+def haversine_distance_km(
+    lat1: float, lon1: float, lat2: float, lon2: float
+) -> float:
+    """Compute great-circle distance in kilometers between two WGS84 coordinates."""
+    r_km = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return round(2.0 * r_km * math.asin(min(1.0, math.sqrt(a))), 3)
+
+
 def compute_location_similarity(
-    lost_location: Optional[str], found_location: Optional[str]
+    lost_location: Optional[str],
+    found_location: Optional[str],
+    *,
+    lost_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
+    found_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
 ) -> Tuple[Optional[float], List[str], List[str], List[str]]:
-    """Deterministic text-based location similarity (never invents geographic coordinates)."""
-    if not lost_location or not lost_location.strip() or not found_location or not found_location.strip():
-        return None, [], [], ["Location text missing on one or both reports."]
-
-    l_norm = re.sub(r"\s+", " ", lost_location.strip().lower())
-    f_norm = re.sub(r"\s+", " ", found_location.strip().lower())
-
-    if l_norm == f_norm:
-        return 100.0, [f"Exact location match: '{found_location.strip()}'"], [], []
-
-    if l_norm in f_norm or f_norm in l_norm:
-        return (
-            88.0,
-            [f"Overlapping location reference ('{lost_location.strip()}' / '{found_location.strip()}')"],
-            [],
-            [],
-        )
-
-    l_tokens = _tokenize_location(l_norm)
-    f_tokens = _tokenize_location(f_norm)
-    if not l_tokens or not f_tokens:
-        return None, [], [], ["Location phrases too generic to compare reliably."]
-
-    overlap = l_tokens & f_tokens
-    if overlap:
-        jaccard = len(overlap) / len(l_tokens | f_tokens)
-        score = round(min(92.0, 45.0 + jaccard * 50.0), 2)
-        return (
-            score,
-            [f"Shared location terms: {', '.join(sorted(overlap))}"],
-            [],
-            [],
-        )
-
-    return (
-        25.0,
-        [],
-        [f"Different reported locations ('{lost_location.strip()}' vs '{found_location.strip()}')"],
-        [],
+    """Deterministic text + optional Haversine geographic similarity (never invents coordinates)."""
+    has_geo = (
+        lost_coords is not None
+        and found_coords is not None
+        and lost_coords[0] is not None
+        and lost_coords[1] is not None
+        and found_coords[0] is not None
+        and found_coords[1] is not None
     )
+
+    geo_score: Optional[float] = None
+    geo_match: List[str] = []
+    geo_conflict: List[str] = []
+    if has_geo:
+        dist_km = haversine_distance_km(
+            float(lost_coords[0]),
+            float(lost_coords[1]),
+            float(found_coords[0]),
+            float(found_coords[1]),
+        )
+        if dist_km <= 0.15:
+            geo_score = 98.0
+        elif dist_km <= 0.5:
+            geo_score = 90.0
+        elif dist_km <= 1.5:
+            geo_score = 78.0
+        elif dist_km <= 5.0:
+            geo_score = 60.0
+        elif dist_km <= 15.0:
+            geo_score = 40.0
+        else:
+            geo_score = 20.0
+
+        if dist_km <= 2.0:
+            geo_match.append(f"Close geographic coordinates ({dist_km:.2f} km apart)")
+        else:
+            geo_conflict.append(f"Distant map coordinates ({dist_km:.2f} km apart)")
+
+    text_score: Optional[float] = None
+    text_match: List[str] = []
+    text_conflict: List[str] = []
+    text_missing: List[str] = []
+
+    if not lost_location or not lost_location.strip() or not found_location or not found_location.strip():
+        text_missing.append("Location text missing on one or both reports.")
+    else:
+        l_norm = re.sub(r"\s+", " ", lost_location.strip().lower())
+        f_norm = re.sub(r"\s+", " ", found_location.strip().lower())
+
+        if l_norm == f_norm:
+            text_score = 100.0
+            text_match.append(f"Exact location match: '{found_location.strip()}'")
+        elif l_norm in f_norm or f_norm in l_norm:
+            text_score = 88.0
+            text_match.append(
+                f"Overlapping location reference ('{lost_location.strip()}' / '{found_location.strip()}')"
+            )
+        else:
+            l_tokens = _tokenize_location(l_norm)
+            f_tokens = _tokenize_location(f_norm)
+            if not l_tokens or not f_tokens:
+                text_missing.append("Location phrases too generic to compare reliably.")
+            else:
+                overlap = l_tokens & f_tokens
+                if overlap:
+                    jaccard = len(overlap) / len(l_tokens | f_tokens)
+                    text_score = round(min(92.0, 45.0 + jaccard * 50.0), 2)
+                    text_match.append(f"Shared location terms: {', '.join(sorted(overlap))}")
+                else:
+                    text_score = 25.0
+                    text_conflict.append(
+                        f"Different reported locations ('{lost_location.strip()}' vs '{found_location.strip()}')"
+                    )
+
+    if geo_score is not None and text_score is not None:
+        combined = round(0.6 * geo_score + 0.4 * text_score, 2)
+        return combined, geo_match + text_match, geo_conflict + text_conflict, []
+    if geo_score is not None:
+        return geo_score, geo_match, geo_conflict, text_missing
+    return text_score, text_match, text_conflict, text_missing
 
 
 def _parse_date_time(date_str: Optional[str], time_str: Optional[str]) -> Tuple[Optional[datetime], bool]:
@@ -230,10 +287,15 @@ class ContextAgent(BaseAgent):
         lost_context: ContextExtractionSchema,
         found_public: Dict[str, Optional[str]],
         found_context: ContextExtractionSchema,
+        lost_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
+        found_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
     ) -> Tuple[ContextComparisonResult, int]:
-        """Compare semantic descriptions (Gemini), location, and timestamp compatibility."""
+        """Compare semantic descriptions (Gemini), location (+ optional Haversine), and timestamp."""
         loc_score, loc_match, loc_conflict, loc_missing = compute_location_similarity(
-            lost_public.get("location"), found_public.get("location")
+            lost_public.get("location"),
+            found_public.get("location"),
+            lost_coords=lost_coords,
+            found_coords=found_coords,
         )
         time_score, time_match, time_conflict, time_missing = compute_time_similarity(
             lost_public.get("event_date"),

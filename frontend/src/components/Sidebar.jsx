@@ -12,6 +12,7 @@ import {
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
+  MapPin,
   QrCode,
   Scale,
   Settings,
@@ -30,6 +31,7 @@ const SIDEBAR_SECTIONS = [
       { label: 'Report Lost Item', to: '/app/report-lost', icon: FileSearch },
       { label: 'Report Found Item', to: '/app/report-found', icon: FilePlus2 },
       { label: 'Explore Items', to: '/app/explore', icon: Compass },
+      { label: 'Location Map', to: '/app/map', icon: MapPin },
     ],
   },
   {

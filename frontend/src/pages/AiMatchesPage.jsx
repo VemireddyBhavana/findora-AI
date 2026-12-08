@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { RefreshCw, Scale, Sparkles } from 'lucide-react';
 import Card from '../components/Card';
@@ -20,6 +20,9 @@ export default function AiMatchesPage() {
   const navigate = useNavigate();
   const [matches, setMatches] = useState([]);
   const [myClaims, setMyClaims] = useState([]);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [classFilter, setClassFilter] = useState('');
+  const [sortBy, setSortBy] = useState('score_desc');
   const [loading, setLoading] = useState(true);
   const [claimingMatchId, setClaimingMatchId] = useState(null);
   const [error, setError] = useState(null);
@@ -80,6 +83,23 @@ export default function AiMatchesPage() {
       setClaimingMatchId(null);
     }
   };
+
+  const filteredMatches = useMemo(() => {
+    const filtered = matches.filter((m) => {
+      if (categoryFilter && m.lost_item?.category !== categoryFilter && m.found_item?.category !== categoryFilter) {
+        return false;
+      }
+      if (classFilter && !(m.match_classification || '').toLowerCase().includes(classFilter)) {
+        return false;
+      }
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'score_asc') return Number(a.overall_score) - Number(b.overall_score);
+      if (sortBy === 'newest') return new Date(b.created_at) - new Date(a.created_at);
+      return Number(b.overall_score) - Number(a.overall_score);
+    });
+  }, [matches, categoryFilter, classFilter, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -151,7 +171,46 @@ export default function AiMatchesPage() {
         />
       ) : (
         <div className="space-y-4">
-          {matches.map((match) => (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 text-xs shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter matches by classification"
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
+              >
+                <option value="">All Classifications</option>
+                <option value="strong">Strong Potential Match</option>
+                <option value="possible">Possible Match</option>
+              </select>
+              <select
+                aria-label="Filter matches by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
+              >
+                <option value="">All Categories</option>
+                {Array.from(new Set(matches.map((m) => m.lost_item?.category).filter(Boolean))).map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Sort matches"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
+              >
+                <option value="score_desc">Highest Similarity</option>
+                <option value="score_asc">Lowest Similarity</option>
+                <option value="newest">Most Recent</option>
+              </select>
+            </div>
+            <span className="text-[#64748B]">
+              Showing {filteredMatches.length} of {matches.length} • Heuristic similarity estimates, not proof of ownership
+            </span>
+          </div>
+
+          {filteredMatches.map((match) => (
             <MatchCard
               key={match.id}
               match={match}

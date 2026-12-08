@@ -101,8 +101,8 @@ export default function LandingPage() {
             </Badge>
 
             <h1 className="text-3xl font-extrabold tracking-tight text-[#0F172A] sm:text-4xl lg:text-5xl">
-              Lost something?{' '}
-              <span className="text-[#6D28D9]">Let AI investigate.</span>
+              You lose it.{' '}
+              <span className="text-[#6D28D9]">AI finds it.</span>
             </h1>
 
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#64748B] sm:text-lg">
@@ -290,6 +290,40 @@ export default function LandingPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Seven-Agent Architecture & Security Section */}
+      <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:px-8">
+        <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-sm sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#6D28D9]">
+                Seven-Agent Pipeline &amp; Privacy Guardrails
+              </p>
+              <h2 className="mt-1 text-xl font-bold text-[#0F172A] sm:text-2xl">
+                Coordinated agents with human approval &amp; zero-leak design
+              </h2>
+            </div>
+            <Badge variant="success">All 7 Agents Operational</Badge>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+            {[
+              ['1. Orchestrator Agent', 'Automates background investigations, caching & recovery logs.'],
+              ['2. Vision Analysis Agent', 'Multimodal Gemini inspection of item photos (no facial recognition).'],
+              ['3. Context Analysis Agent', 'Semantic text normalization + Haversine map & time checks.'],
+              ['4. Matching Agent', 'Weighted 40/30/20/10 scoring with transparent missing-evidence weights.'],
+              ['5. Notification Agent', 'Real-time deduplicated SQLite alerts for matches & claims.'],
+              ['6. Ownership Verification Agent', 'Dynamic confidential Q&A grounded in hidden finder notes.'],
+              ['7. Recovery Coordination Agent', '256-bit SHA-256 hashed single-use QR handover passes.'],
+              ['Strict Privacy Guarantee', 'Confidential details, expected answers & private locations stay off public routes.'],
+            ].map(([title, desc]) => (
+              <div key={title} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <p className="font-bold text-[#0F172A]">{title}</p>
+                <p className="mt-1 leading-relaxed text-[#64748B]">{desc}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

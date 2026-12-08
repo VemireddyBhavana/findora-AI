@@ -13,8 +13,11 @@ from app.routes.reports import _found_to_combined, _lost_to_combined
 from app.schemas.ai import AgentLogResponse
 from app.schemas.report import (
     ActivityTrendItem,
+    AgentExecutionStatItem,
     CategoryCountItem,
     DashboardStatsResponse,
+    InvestigationStatusItem,
+    MatchScoreBucketItem,
 )
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -88,6 +91,62 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    total_claims = db.query(func.count(OwnershipClaim.id)).scalar() or 0
+    recovery_rate = (
+        round((completed_recoveries * 100.0) / total_claims, 1)
+        if total_claims > 0
+        else None
+    )
+
+    inv_status_distribution = [
+        InvestigationStatusItem(status=st or "unknown", count=cnt)
+        for st, cnt in (
+            db.query(Investigation.investigation_status, func.count(Investigation.id))
+            .group_by(Investigation.investigation_status)
+            .all()
+        )
+    ]
+
+    match_scores = [row[0] for row in db.query(Match.overall_score).all() if row[0] is not None]
+    b_strong = sum(1 for s in match_scores if s >= 85.0)
+    b_possible = sum(1 for s in match_scores if 65.0 <= s < 85.0)
+    b_low = sum(1 for s in match_scores if s < 65.0)
+    match_score_distribution = (
+        [
+            MatchScoreBucketItem(bucket="85-100% Strong", count=b_strong),
+            MatchScoreBucketItem(bucket="65-84% Possible", count=b_possible),
+            MatchScoreBucketItem(bucket="<65% Low", count=b_low),
+        ]
+        if match_scores
+        else []
+    )
+
+    agent_stat_rows: dict[str, dict[str, list[int] | int]] = {}
+    for row in db.query(AgentLog.agent_name, AgentLog.status, AgentLog.duration_ms).all():
+        entry = agent_stat_rows.setdefault(
+            row.agent_name, {"total": 0, "completed": 0, "failed": 0, "durations": []}
+        )
+        entry["total"] += 1
+        if row.status == "completed":
+            entry["completed"] += 1
+        elif row.status == "failed":
+            entry["failed"] += 1
+        if row.duration_ms is not None and row.duration_ms > 0:
+            entry["durations"].append(row.duration_ms)
+    agent_execution_stats = [
+        AgentExecutionStatItem(
+            agent_name=name,
+            total_runs=vals["total"],
+            completed_runs=vals["completed"],
+            failed_runs=vals["failed"],
+            avg_duration_ms=(
+                round(sum(vals["durations"]) / len(vals["durations"]))
+                if vals["durations"]
+                else None
+            ),
+        )
+        for name, vals in sorted(agent_stat_rows.items())
+    ]
 
     cat_map: dict[str, dict[str, int]] = defaultdict(lambda: {"lost": 0, "found": 0})
     for category, count in (
@@ -154,13 +213,18 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         active_investigations=active_investigations,
         completed_investigations=completed_investigations,
         failed_investigations=failed_investigations,
+        total_claims=total_claims,
         active_claims=active_claims,
         pending_verification_claims=pending_verification_claims,
         pending_review_claims=pending_review_claims,
         approved_claims=approved_claims,
         completed_recoveries=completed_recoveries,
+        recovery_rate=recovery_rate,
         category_distribution=category_distribution,
         activity_over_time=activity_over_time,
+        investigation_status_distribution=inv_status_distribution,
+        match_score_distribution=match_score_distribution,
+        agent_execution_stats=agent_execution_stats,
         recent_reports=recent_reports,
         recent_ai_activity=[AgentLogResponse.model_validate(log) for log in recent_logs],
     )

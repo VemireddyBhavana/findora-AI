@@ -56,6 +56,22 @@ def init_db(target_engine=None) -> None:
     Base.metadata.create_all(bind=eng)
     _ensure_table_columns(
         eng,
+        "lost_items",
+        {
+            "latitude": "FLOAT",
+            "longitude": "FLOAT",
+        },
+    )
+    _ensure_table_columns(
+        eng,
+        "found_items",
+        {
+            "latitude": "FLOAT",
+            "longitude": "FLOAT",
+        },
+    )
+    _ensure_table_columns(
+        eng,
         "matches",
         {
             "available_evidence": "TEXT",

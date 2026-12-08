@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Camera,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
@@ -48,8 +50,11 @@ export default function RecoveryPage() {
   const [handoverDone, setHandoverDone] = useState(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraNotice, setCameraNotice] = useState(null);
+  const [cameras, setCameras] = useState([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const canvasRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
   const [issuing, setIssuing] = useState(false);
@@ -157,33 +162,43 @@ export default function RecoveryPage() {
   const handleStartCameraScan = async () => {
     setCameraNotice(null);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraNotice('Camera API unavailable in this browser. Paste or enter the token manually below.');
+      setCameraNotice('Camera API unavailable in this browser. Upload a QR image or paste the token manually below.');
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const devices = await navigator.mediaDevices.enumerateDevices?.().catch(() => []);
+      const videoInputs = (devices || []).filter((d) => d.kind === 'videoinput');
+      setCameras(videoInputs);
+
+      const videoConstraint = selectedDeviceId
+        ? { deviceId: { exact: selectedDeviceId } }
+        : { facingMode: 'environment' };
+      const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint });
       streamRef.current = stream;
       setCameraActive(true);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
-      if (!('BarcodeDetector' in window)) {
-        setCameraNotice('Live QR camera preview active, but automatic BarcodeDetector is unsupported here. Enter the token manually.');
-        return;
-      }
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+
+      const canvas = canvasRef.current || document.createElement('canvas');
+      canvasRef.current = canvas;
+
       const scanLoop = async () => {
         if (!streamRef.current || !videoRef.current) return;
-        try {
-          const codes = await detector.detect(videoRef.current);
-          if (codes?.length && codes[0].rawValue) {
-            setManualToken(codes[0].rawValue);
+        const vid = videoRef.current;
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          canvas.width = vid.videoWidth;
+          canvas.height = vid.videoHeight;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+          if (decoded?.data) {
+            setManualToken(decoded.data.trim());
             stopCamera();
-            addToast({ type: 'success', title: 'QR Scanned', message: 'Token populated. Click Validate Token.' });
+            addToast({ type: 'success', title: 'QR Code Scanned', message: 'Token decoded via jsQR. Click Validate Token.' });
             return;
           }
-        } catch {
-          // Continue scanning
         }
         if (streamRef.current) {
           requestAnimationFrame(scanLoop);
@@ -191,8 +206,54 @@ export default function RecoveryPage() {
       };
       requestAnimationFrame(scanLoop);
     } catch {
-      setCameraNotice('Camera permission denied or unavailable. Use manual token entry below.');
+      setCameraNotice('Camera permission denied or unavailable. Upload a QR PNG image or use manual token entry below.');
       stopCamera();
+    }
+  };
+
+  const handleDecodeQrImage = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCameraNotice(null);
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const decoded = jsQR(imgData.data, imgData.width, imgData.height);
+        URL.revokeObjectURL(url);
+        if (decoded?.data) {
+          const tokenValue = decoded.data.trim();
+          setManualToken(tokenValue);
+          setValidating(true);
+          try {
+            const val = await recoveryService.validateToken(tokenValue);
+            setPreview(val);
+            addToast({ type: 'success', title: 'QR Image Decoded & Validated', message: `CLAIM-${val.claim_id} ready for handover confirmation.` });
+          } catch (err) {
+            setPreview(null);
+            addToast({ type: 'error', title: 'QR Validation Failed', message: extractApiError(err) });
+          } finally {
+            setValidating(false);
+          }
+        } else {
+          setCameraNotice('No valid QR code found in the selected image.');
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setCameraNotice('Could not read the selected image file.');
+      };
+      img.src = url;
+    } catch {
+      setCameraNotice('QR image decoding failed.');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -395,7 +456,31 @@ export default function RecoveryPage() {
                   Stop Camera
                 </Button>
               )}
-              <span className="text-[#64748B]">or paste recovery token manually below</span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50">
+                <Upload className="h-3.5 w-3.5 text-[#6D28D9]" />
+                Decode QR Image
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleDecodeQrImage}
+                  className="hidden"
+                />
+              </label>
+              {cameras.length > 1 && (
+                <select
+                  aria-label="Select camera"
+                  value={selectedDeviceId}
+                  onChange={(e) => setSelectedDeviceId(e.target.value)}
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Default Camera</option>
+                  {cameras.map((cam, i) => (
+                    <option key={cam.deviceId || i} value={cam.deviceId}>
+                      {cam.label || `Camera ${i + 1}`}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {cameraActive && (

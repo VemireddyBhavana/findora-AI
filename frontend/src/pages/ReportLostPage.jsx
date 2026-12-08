@@ -9,6 +9,7 @@ import Button from '../components/Button';
 import ImageUploader from '../components/ImageUploader';
 import Modal from '../components/Modal';
 import Badge from '../components/Badge';
+import LocationPickerMap from '../components/LocationPickerMap';
 import {
   CONTACT_PREFERENCES,
   ITEM_CATEGORIES,
@@ -29,6 +30,8 @@ const INITIAL_VALUES = {
   timeLost: '',
   distinguishingFeatures: '',
   contactPreference: 'In-App Notification',
+  latitude: null,
+  longitude: null,
 };
 
 export default function ReportLostPage() {
@@ -68,6 +71,10 @@ export default function ReportLostPage() {
     formData.append('colour', values.primaryColor.trim());
     if (values.brand.trim()) formData.append('brand', values.brand.trim());
     formData.append('last_seen_location', values.lastSeenLocation.trim());
+    if (values.latitude !== null && values.longitude !== null) {
+      formData.append('latitude', String(values.latitude));
+      formData.append('longitude', String(values.longitude));
+    }
     formData.append('date_lost', values.dateLost);
     formData.append('time_lost', values.timeLost);
     if (values.distinguishingFeatures.trim()) {
@@ -200,6 +207,15 @@ export default function ReportLostPage() {
               required
             />
           </div>
+
+          <LocationPickerMap
+            latitude={values.latitude}
+            longitude={values.longitude}
+            pinColor="#F59E0B"
+            onChange={(lat, lon) =>
+              setValues((prev) => ({ ...prev, latitude: lat, longitude: lon }))
+            }
+          />
 
           <Textarea
             label="Distinguishing Features"

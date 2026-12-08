@@ -9,6 +9,7 @@ import Button from '../components/Button';
 import ImageUploader from '../components/ImageUploader';
 import Modal from '../components/Modal';
 import Badge from '../components/Badge';
+import LocationPickerMap from '../components/LocationPickerMap';
 import StatusIndicator from '../components/StatusIndicator';
 import {
   ITEM_CATEGORIES,
@@ -29,6 +30,8 @@ const INITIAL_VALUES = {
   condition: '',
   storageLocation: '',
   confidentialDetails: '',
+  latitude: null,
+  longitude: null,
 };
 
 const AI_ANALYSIS_SLOTS = [
@@ -74,6 +77,10 @@ export default function ReportFoundPage() {
     formData.append('category', values.category);
     formData.append('description', values.description.trim());
     formData.append('found_location', values.foundLocation.trim());
+    if (values.latitude !== null && values.longitude !== null) {
+      formData.append('latitude', String(values.latitude));
+      formData.append('longitude', String(values.longitude));
+    }
     formData.append('date_found', values.dateFound);
     formData.append('time_found', values.timeFound);
     formData.append('item_condition', values.condition);
@@ -184,6 +191,15 @@ export default function ReportFoundPage() {
                 required
               />
             </div>
+
+            <LocationPickerMap
+              latitude={values.latitude}
+              longitude={values.longitude}
+              pinColor="#16A34A"
+              onChange={(lat, lon) =>
+                setValues((prev) => ({ ...prev, latitude: lat, longitude: lon }))
+              }
+            />
 
             <div className="grid gap-5 sm:grid-cols-2">
               <Select

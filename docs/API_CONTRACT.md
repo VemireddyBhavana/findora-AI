@@ -30,11 +30,11 @@ This document defines the active REST API contracts used by the frontend service
 ## 3. Reports (`reportService.js`)
 
 - `POST /api/reports/lost` (`multipart/form-data`)
-  - Fields: `item_name, category, description, primary_color, brand?, last_seen_location, date_lost, time_lost, distinguishing_features?, contact_preference, image? (JPG/JPEG/PNG/WEBP, <=5MB)`
+  - Fields: `item_name, category, description, colour, brand?, last_seen_location, latitude?, longitude?, date_lost, time_lost, distinguishing_features?, contact_preference, image? (JPG/JPEG/PNG/WEBP, <=5MB)`
 - `POST /api/reports/found` (`multipart/form-data`)
-  - Fields: `item_name, category, description, found_location, date_found, time_found, condition, storage_location, confidential_details, image?`
-  - **Security:** `confidential_details` must never be returned in public `GET /api/reports` responses.
-- `GET /api/reports` — Public listings with query filters (`item_type, q, category, location, date_from, date_to, status, sort, page, page_size`).
+  - Fields: `item_name, category, description, found_location, latitude?, longitude?, date_found, time_found, item_condition, storage_location, confidential_details, image?`
+  - **Privacy & Security:** `confidential_details` and `storage_location` are excluded from public responses; public coordinates are rounded to 3 decimal places (~110m area).
+- `GET /api/reports` — Public listings with query filters (`item_type, q, category, colour, location, date_from, date_to, status, sort, page, page_size`).
 - `GET /api/reports/me` — Current user's lost and found reports (`GET /api/reports/lost` and `GET /api/reports/found` also available).
 - `PATCH /api/reports/lost/{report_id}` / `PATCH /api/reports/found/{report_id}` — Update owned report (triggers updated autonomous investigation).
 - `DELETE /api/reports/lost/{report_id}` / `DELETE /api/reports/found/{report_id}` — Delete owned report.
@@ -47,6 +47,7 @@ This document defines the active REST API contracts used by the frontend service
 - `GET /api/investigations` — Lists owned investigations (or all for admin).
 - `GET /api/investigations/{investigation_id}` — Detailed investigation state (`queued`, `running`, `completed`, `completed_with_warnings`, `failed`, `interrupted`), counts, summary, and agent logs.
 - `GET /api/investigations/{investigation_id}/logs` — Chronological `AgentLog` timeline for the investigation.
+- `GET /api/investigations/{investigation_id}/export` — Downloads sanitized CSV investigation report (owner/admin only; excludes confidential answers and raw tokens).
 - `POST /api/investigations/retry/{investigation_id}` — Re-queues an investigation for the owner or admin.
 - `GET /api/matches` — Candidate matches authorized for the current user (or all for admin).
 - `GET /api/matches/report/{report_type}/{report_id}` — Candidate matches for a specific owned report.
