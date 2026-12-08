@@ -26,14 +26,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 def _set_auth_cookies(response: Response, token: str) -> None:
-    """Attach HttpOnly JWT cookie and CSRF double-submit cookie."""
+    """Attach HttpOnly JWT cookie and CSRF double-submit cookie with configurable HTTPS flags."""
     max_age = settings.JWT_EXPIRE_MINUTES * 60
+    samesite = settings.COOKIE_SAMESITE if settings.COOKIE_SAMESITE in ("lax", "strict", "none") else "lax"
+    secure_flag = bool(settings.COOKIE_SECURE or samesite == "none")
     response.set_cookie(
         key=settings.AUTH_COOKIE_NAME,
         value=token,
         httponly=True,
-        samesite="lax",
-        secure=False,
+        samesite=samesite,
+        secure=secure_flag,
         max_age=max_age,
         path="/",
     )
@@ -41,8 +43,8 @@ def _set_auth_cookies(response: Response, token: str) -> None:
         key=CSRF_COOKIE_NAME,
         value=generate_csrf_token(),
         httponly=False,
-        samesite="lax",
-        secure=False,
+        samesite=samesite,
+        secure=secure_flag,
         max_age=max_age,
         path="/",
     )
@@ -113,8 +115,10 @@ def login(
 @router.post("/logout")
 def logout(response: Response):
     """Clear authentication and CSRF cookies."""
-    response.delete_cookie(key=settings.AUTH_COOKIE_NAME, path="/")
-    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
+    samesite = settings.COOKIE_SAMESITE if settings.COOKIE_SAMESITE in ("lax", "strict", "none") else "lax"
+    secure_flag = bool(settings.COOKIE_SECURE or samesite == "none")
+    response.delete_cookie(key=settings.AUTH_COOKIE_NAME, path="/", samesite=samesite, secure=secure_flag)
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/", samesite=samesite, secure=secure_flag)
     return {"message": "Signed out successfully."}
 
 

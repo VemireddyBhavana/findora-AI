@@ -29,6 +29,8 @@ class Settings:
     JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
     JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "1440") or "1440")
     AUTH_COOKIE_NAME: str = "findora_access_token"
+    COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
+    COOKIE_SAMESITE: str = (os.getenv("COOKIE_SAMESITE", "lax").strip().lower() or "lax")
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
 
     # Phase 4 AI & Investigation Settings

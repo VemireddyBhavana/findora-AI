@@ -189,6 +189,14 @@ def retry_investigation(
     )
 
 
+def _safe_csv_cell(value: object) -> str:
+    """Neutralize leading spreadsheet formula characters (=, +, -, @, tab, CR) on CSV export."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
 @router.get("/{investigation_id}/export")
 def export_investigation_report(
     investigation_id: str,
@@ -217,24 +225,30 @@ def export_investigation_report(
     writer = csv.writer(buf)
     writer.writerow(["Section", "Reference", "Field/Agent", "Status/Classification", "Score/Duration", "Details", "Timestamp"])
     writer.writerow([
-        "Investigation",
-        inv.investigation_id,
-        f"{inv.trigger_report_type.upper()}-{inv.trigger_report_id} ({report_name})",
-        inv.investigation_status,
-        f"{inv.candidate_count} candidates / {inv.match_count} matches",
-        inv.error_summary or "Completed cleanly",
-        (inv.completed_at or inv.created_at).isoformat() if (inv.completed_at or inv.created_at) else "",
+        _safe_csv_cell(x)
+        for x in [
+            "Investigation",
+            inv.investigation_id,
+            f"{inv.trigger_report_type.upper()}-{inv.trigger_report_id} ({report_name})",
+            inv.investigation_status,
+            f"{inv.candidate_count} candidates / {inv.match_count} matches",
+            inv.error_summary or "Completed cleanly",
+            (inv.completed_at or inv.created_at).isoformat() if (inv.completed_at or inv.created_at) else "",
+        ]
     ])
     if trigger_item:
         loc = getattr(trigger_item, "last_seen_location", None) or getattr(trigger_item, "found_location", "")
         writer.writerow([
-            "Trigger Report",
-            f"{inv.trigger_report_type.upper()}-{trigger_item.id}",
-            trigger_item.item_name,
-            trigger_item.status,
-            trigger_item.category,
-            f"Location: {loc}",
-            trigger_item.created_at.isoformat() if trigger_item.created_at else "",
+            _safe_csv_cell(x)
+            for x in [
+                "Trigger Report",
+                f"{inv.trigger_report_type.upper()}-{trigger_item.id}",
+                trigger_item.item_name,
+                trigger_item.status,
+                trigger_item.category,
+                f"Location: {loc}",
+                trigger_item.created_at.isoformat() if trigger_item.created_at else "",
+            ]
         ])
 
     for m in matches:
@@ -250,24 +264,30 @@ def export_investigation_report(
             else "No active claim"
         )
         writer.writerow([
-            "AI Match",
-            f"MATCH-{m.id}",
-            f"LOST-{m.lost_item_id} vs FOUND-{m.found_item_id}",
-            f"{m.match_classification or 'Potential match'} | {claim_info}",
-            f"overall={m.overall_score} | img={m.image_similarity} | desc={m.description_similarity} | loc={m.location_similarity} | time={m.time_similarity}",
-            m.explanation or "",
-            m.created_at.isoformat() if m.created_at else "",
+            _safe_csv_cell(x)
+            for x in [
+                "AI Match",
+                f"MATCH-{m.id}",
+                f"LOST-{m.lost_item_id} vs FOUND-{m.found_item_id}",
+                f"{m.match_classification or 'Potential match'} | {claim_info}",
+                f"overall={m.overall_score} | img={m.image_similarity} | desc={m.description_similarity} | loc={m.location_similarity} | time={m.time_similarity}",
+                m.explanation or "",
+                m.created_at.isoformat() if m.created_at else "",
+            ]
         ])
 
     for log in logs:
         writer.writerow([
-            "Agent Log",
-            inv.investigation_id,
-            log.agent_name,
-            log.status,
-            f"{log.duration_ms} ms" if log.duration_ms is not None else "",
-            f"{log.action}: {log.output_summary or log.error_message or ''}",
-            (log.completed_at or log.started_at).isoformat() if (log.completed_at or log.started_at) else "",
+            _safe_csv_cell(x)
+            for x in [
+                "Agent Log",
+                inv.investigation_id,
+                log.agent_name,
+                log.status,
+                f"{log.duration_ms} ms" if log.duration_ms is not None else "",
+                f"{log.action}: {log.output_summary or log.error_message or ''}",
+                (log.completed_at or log.started_at).isoformat() if (log.completed_at or log.started_at) else "",
+            ]
         ])
 
     filename = f"findora-investigation-{inv.investigation_id}.csv"
