@@ -1,10 +1,12 @@
 """Secure Google Gemini API client with structured JSON output, retries, timeout, and concurrency control."""
 
 import json
+import random
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -138,12 +140,22 @@ class GeminiService:
 
     @staticmethod
     def _is_retryable_exception(exc: Exception) -> bool:
+        if isinstance(exc, GeminiExecutionError):
+            return exc.retryable
         if isinstance(exc, genai_errors.APIError):
             code = getattr(exc, "code", None)
             if code in (429, 500, 502, 503, 504):
                 return True
             return False
-        return isinstance(exc, (TimeoutError, ConnectionError))
+        return isinstance(
+            exc,
+            (
+                TimeoutError,
+                ConnectionError,
+                httpx.TimeoutException,
+                httpx.TransportError,
+            ),
+        )
 
     def _run_with_retries(self, fn):
         """Execute a Gemini SDK call with concurrency limit and exponential backoff."""
@@ -154,13 +166,13 @@ class GeminiService:
             try:
                 with self._semaphore:
                     return fn()
-            except GeminiExecutionError:
-                raise
             except Exception as exc:
                 last_exc = exc
                 retryable = self._is_retryable_exception(exc)
                 if not retryable or attempt >= max_attempts - 1:
                     self._verified_at = 0.0
+                    if isinstance(exc, GeminiExecutionError):
+                        raise
                     err_name = type(exc).__name__
                     code = getattr(exc, "code", None)
                     detail = f"Gemini request failed ({err_name}" + (
@@ -170,7 +182,7 @@ class GeminiService:
                         detail, error_type=err_name, retryable=retryable
                     ) from exc
 
-                delay = min(4.0, 0.75 * (2**attempt))
+                delay = min(6.0, 1.0 * (2**attempt) + random.uniform(0.15, 0.65))
                 time.sleep(delay)
 
         raise GeminiExecutionError(
@@ -202,7 +214,7 @@ class GeminiService:
 
         def _invoke():
             client = self._create_client()
-            return client.models.generate_content(
+            resp = client.models.generate_content(
                 model=self._model,
                 contents=contents,
                 config=types.GenerateContentConfig(
@@ -212,26 +224,26 @@ class GeminiService:
                     temperature=temperature,
                 ),
             )
+            raw_text = (getattr(resp, "text", None) or "").strip()
+            if not raw_text:
+                raise GeminiExecutionError(
+                    "Gemini returned an empty response.",
+                    error_type="EmptyResponseError",
+                    retryable=True,
+                )
+            try:
+                parsed = json.loads(raw_text)
+                return response_schema.model_validate(parsed)
+            except (json.JSONDecodeError, ValidationError) as exc:
+                raise GeminiExecutionError(
+                    f"Gemini returned invalid structured JSON ({type(exc).__name__}).",
+                    error_type="InvalidStructuredResponse",
+                    retryable=True,
+                ) from exc
 
-        response = self._run_with_retries(_invoke)
+        validated = self._run_with_retries(_invoke)
         duration_ms = max(1, int((time.perf_counter() - start) * 1000))
-
-        raw_text = (getattr(response, "text", None) or "").strip()
-        if not raw_text:
-            raise GeminiExecutionError(
-                "Gemini returned an empty response.",
-                error_type="EmptyResponseError",
-            )
-
-        try:
-            parsed = json.loads(raw_text)
-            validated = response_schema.model_validate(parsed)
-            return validated, duration_ms
-        except (json.JSONDecodeError, ValidationError) as exc:
-            raise GeminiExecutionError(
-                f"Gemini returned invalid structured JSON ({type(exc).__name__}).",
-                error_type="InvalidStructuredResponse",
-            ) from exc
+        return validated, duration_ms
 
     def generate_text(
         self,
@@ -252,7 +264,7 @@ class GeminiService:
 
         def _invoke():
             client = self._create_client()
-            return client.models.generate_content(
+            resp = client.models.generate_content(
                 model=self._model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
@@ -261,15 +273,17 @@ class GeminiService:
                     max_output_tokens=max_output_tokens,
                 ),
             )
+            text = (getattr(resp, "text", None) or "").strip()
+            if not text:
+                raise GeminiExecutionError(
+                    "Gemini returned an empty text response.",
+                    error_type="EmptyResponseError",
+                    retryable=True,
+                )
+            return text
 
-        response = self._run_with_retries(_invoke)
+        text = self._run_with_retries(_invoke)
         duration_ms = max(1, int((time.perf_counter() - start) * 1000))
-        text = (getattr(response, "text", None) or "").strip()
-        if not text:
-            raise GeminiExecutionError(
-                "Gemini returned an empty text response.",
-                error_type="EmptyResponseError",
-            )
         return text, duration_ms
 
 

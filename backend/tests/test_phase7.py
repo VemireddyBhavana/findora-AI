@@ -176,7 +176,9 @@ def test_real_gemini_prompt_injection_cannot_bypass_verification_or_chatbot(phas
         match_id = m.id
 
     claim_id = client.post("/api/claims", headers=h_a, json={"match_id": match_id}).json()["id"]
-    ch = client.post(f"/api/claims/{claim_id}/verification/start", headers=h_a).json()
+    ch_res = client.post(f"/api/claims/{claim_id}/verification/start", headers=h_a)
+    assert ch_res.status_code == 200, ch_res.text
+    ch = ch_res.json()
     assert ch["questions"]
 
     # Submit prompt injection payload pretending to force 100 score & approval

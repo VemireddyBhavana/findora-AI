@@ -35,7 +35,7 @@ class Settings:
 
     # Phase 4 AI & Investigation Settings
     GEMINI_TIMEOUT_SECONDS: int = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "30") or "30")
-    GEMINI_MAX_RETRIES: int = int(os.getenv("GEMINI_MAX_RETRIES", "3") or "3")
+    GEMINI_MAX_RETRIES: int = int(os.getenv("GEMINI_MAX_RETRIES", "4") or "4")
     GEMINI_MAX_CONCURRENCY: int = int(os.getenv("GEMINI_MAX_CONCURRENCY", "3") or "3")
     MAX_INVESTIGATION_CANDIDATES: int = int(
         os.getenv("MAX_INVESTIGATION_CANDIDATES", "8") or "8"

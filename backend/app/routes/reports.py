@@ -96,12 +96,12 @@ def _validate_coords(lat: Optional[float], lon: Optional[float]) -> tuple[Option
         return None, None
     if lat is None or lon is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Both latitude and longitude must be provided together.",
         )
     if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Invalid map coordinates range.",
         )
     return round(lat, 6), round(lon, 6)
