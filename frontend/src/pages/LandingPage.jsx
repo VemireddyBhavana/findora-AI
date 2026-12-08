@@ -178,16 +178,16 @@ export default function LandingPage() {
                 />
 
                 {/* Central Multi-Agent Core */}
-                <rect x="118" y="148" width="184" height="68" rx="16" fill="#6D28D9" />
-                <circle cx="146" cy="182" r="14" fill="#8B5CF6" />
+                <rect x="104" y="148" width="212" height="68" rx="16" fill="#6D28D9" />
+                <circle cx="132" cy="182" r="14" fill="#8B5CF6" />
                 <path
-                  d="M146 173 L148.4 179.6 L155 182 L148.4 184.4 L146 191 L143.6 184.4 L137 182 L143.6 179.6 Z"
+                  d="M132 173 L134.4 179.6 L141 182 L134.4 184.4 L132 191 L129.6 184.4 L123 182 L129.6 179.6 Z"
                   fill="#FFFFFF"
                 />
-                <text x="170" y="178" fill="#FFFFFF" fontSize="12" fontWeight="700">
+                <text x="156" y="178" fill="#FFFFFF" fontSize="12" fontWeight="700">
                   Findora AI Core
                 </text>
-                <text x="170" y="196" fill="#EDE9FE" fontSize="10">
+                <text x="156" y="196" fill="#EDE9FE" fontSize="10">
                   Vision • Context • Matching
                 </text>
 
