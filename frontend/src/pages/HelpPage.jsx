@@ -52,13 +52,11 @@ export default function HelpPage() {
         </div>
       </Card>
 
-      <Card title="Need Desk Assistance?" subtitle="Platform phase status">
+      <Card title="Need Desk Assistance?" subtitle="Platform workflow status">
         <div className="flex items-start gap-3 text-xs text-[#64748B]">
           <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" />
           <p>
-            You are currently viewing the Phase 2 UI workspace. Full database
-            persistence, live Gemini multimodal agents, and QR generation activate in
-            Phase 3.
+            Findora AI coordinates real SQLite storage, automated seven-agent Gemini investigations, confidential ownership challenges, human review queues, and single-use QR handovers end to end. Check AI Investigation or Ask Findora Detective if you need help tracking a report.
           </p>
         </div>
       </Card>

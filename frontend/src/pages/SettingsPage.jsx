@@ -20,8 +20,8 @@ export default function SettingsPage() {
     e.preventDefault();
     addToast({
       type: 'info',
-      title: 'Preferences Saved Locally (Preview)',
-      message: 'Server-side notification settings persistence arrives in Phase 3.',
+      title: 'Browser Preferences Updated',
+      message: 'All database match, verification, approval, and recovery alerts remain active in your Notification Centre.',
     });
   };
 
@@ -34,7 +34,7 @@ export default function SettingsPage() {
         <div className="space-y-3 text-xs">
           <div className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
             <span className="font-medium text-[#0F172A]">Backend API Endpoint</span>
-            <code className="font-mono text-[#4F46E5]">{API_BASE_URL}</code>
+            <code className="font-mono text-[#4F46E5]">{API_BASE_URL || 'Same-Origin (/api)'}</code>
           </div>
           <div className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
             <span className="font-medium text-[#0F172A]">Database Health</span>
@@ -50,7 +50,11 @@ export default function SettingsPage() {
             </span>
             <StatusIndicator
               status={aiStatus.operational ? 'connected' : 'pending'}
-              label={aiStatus.operational ? 'Operational' : 'Pending Configuration'}
+              label={
+                aiStatus.operational
+                  ? `Operational (${aiStatus.model || 'Gemini'})`
+                  : 'Unavailable'
+              }
             />
           </div>
         </div>

@@ -53,7 +53,7 @@ export const AGENT_PIPELINE_DEFINITIONS = [
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting investigation trigger',
-    outputSummary: 'No active case running in Phase 2 UI.',
+    outputSummary: 'Live investigation status loads from /api/agents/status.',
   },
   {
     id: 'vision',
@@ -64,18 +64,18 @@ export const AGENT_PIPELINE_DEFINITIONS = [
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting uploaded item imagery',
-    outputSummary: 'Pending Phase 3 Gemini integration.',
+    outputSummary: 'Ready for Gemini multimodal image analysis.',
   },
   {
     id: 'context',
     name: 'Context Agent',
     role: 'Spatio-Temporal Analyst',
     responsibility:
-      'Normalizes descriptions, venue locations, and event timestamps while isolating confidential owner traits.',
+      'Normalizes descriptions, venue locations, Haversine coordinates, and event timestamps while isolating confidential traits.',
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting report context',
-    outputSummary: 'Pending Phase 3 report ingestion.',
+    outputSummary: 'Ready for semantic & spatiotemporal comparison.',
   },
   {
     id: 'matching',
@@ -86,7 +86,7 @@ export const AGENT_PIPELINE_DEFINITIONS = [
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting extracted item features',
-    outputSummary: 'Pending Phase 4 matching pipeline.',
+    outputSummary: 'Ready for explainable weighted similarity scoring.',
   },
   {
     id: 'notification',
@@ -97,7 +97,7 @@ export const AGENT_PIPELINE_DEFINITIONS = [
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting match or claim events',
-    outputSummary: 'Pending Phase 3 event triggers.',
+    outputSummary: 'Ready to dispatch deduplicated SQLite alerts.',
   },
   {
     id: 'verification',
@@ -108,18 +108,18 @@ export const AGENT_PIPELINE_DEFINITIONS = [
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting verification request',
-    outputSummary: 'Pending Phase 3/4 verification engine.',
+    outputSummary: 'Ready for confidential Gemini ownership Q&A.',
   },
   {
     id: 'recovery',
     name: 'Recovery Agent',
     role: 'Secure Handover Coordinator',
     responsibility:
-      'Issues single-use collection codes and QR payloads after admin approval and confirms custody transfer.',
+      'Issues single-use 256-bit collection codes and QR payloads after human approval and confirms custody transfer.',
     status: 'Idle',
     duration: '—',
     latestAction: 'Awaiting approved claim',
-    outputSummary: 'Pending Phase 3 handover module.',
+    outputSummary: 'Ready for SHA-256 hashed single-use QR handovers.',
   },
 ];
 

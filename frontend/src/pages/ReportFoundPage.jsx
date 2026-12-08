@@ -35,11 +35,11 @@ const INITIAL_VALUES = {
 };
 
 const AI_ANALYSIS_SLOTS = [
-  { label: 'Detected Item Category', value: 'Pending Phase 4 VisionAgent' },
-  { label: 'Detected Colour', value: 'Pending Phase 4 VisionAgent' },
-  { label: 'Visible Brand', value: 'Pending Phase 4 VisionAgent' },
-  { label: 'Material', value: 'Pending Phase 4 VisionAgent' },
-  { label: 'Distinguishing Characteristics', value: 'Pending Phase 4 VisionAgent' },
+  { label: 'Category & Item Type Extraction', value: 'Analyzed by VisionAgent + ContextAgent on submit' },
+  { label: 'Primary & Secondary Colours', value: 'Extracted from uploaded photo via Gemini Vision' },
+  { label: 'Visible Brand & Material', value: 'Identified automatically when visible in image' },
+  { label: 'Distinguishing Characteristics', value: 'Indexed privately for matching (never fabricated)' },
+  { label: 'Cross-Item Investigation', value: 'Queued automatically in background Orchestrator' },
 ];
 
 export default function ReportFoundPage() {
@@ -294,16 +294,16 @@ export default function ReportFoundPage() {
         <div className="space-y-6">
           <Card
             title="AI Image Analysis"
-            subtitle="VisionAgent multimodal output"
-            action={<StatusIndicator status="pending" label="Pending Phase 4" />}
+            subtitle="Automatic VisionAgent multimodal pipeline"
+            action={<StatusIndicator status="completed" label="Auto-Triggered" />}
           >
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs text-[#0F172A]">
               <div className="flex items-start gap-2">
                 <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" />
                 <span>
                   {imageFile
-                    ? `Image "${imageFile.name}" will be uploaded and EXIF-stripped on submit. Gemini Vision extraction connects in Phase 4.`
-                    : 'Upload an image on the left to store it with the report. Automated VisionAgent extraction activates in Phase 4.'}
+                    ? `Image "${imageFile.name}" will be EXIF-stripped, saved, and analyzed by Gemini VisionAgent automatically on submission.`
+                    : 'Upload a clear item photograph so VisionAgent can extract visual attributes automatically upon submission.'}
                 </span>
               </div>
             </div>
