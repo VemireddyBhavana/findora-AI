@@ -18,6 +18,7 @@ from app.models.workflow import AgentLog, Match, OwnershipClaim, RecoveryToken
 
 
 def utc_now() -> datetime:
+    """Return timezone-aware current UTC timestamp."""
     return datetime.now(UTC)
 
 

@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import Button from '../components/Button';
+import ErrorBoundary from '../components/ErrorBoundary';
 import Input from '../components/Input';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Modal from '../components/Modal';
@@ -158,5 +159,19 @@ describe('Findora AI Accessibility & UI Interaction Suite', () => {
     const toggle = screen.getByRole('button', { name: /Toggle navigation/i });
     fireEvent.click(toggle);
     expect(screen.getAllByText('Features').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('catches rendering errors gracefully in ErrorBoundary', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function BrokenWidget() {
+      throw new Error('Simulated widget crash');
+    }
+    render(
+      <ErrorBoundary>
+        <BrokenWidget />
+      </ErrorBoundary>
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Simulated widget crash');
+    spy.mockRestore();
   });
 });

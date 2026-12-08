@@ -78,14 +78,11 @@ def haversine_distance_km(
     return round(2.0 * r_km * math.asin(min(1.0, math.sqrt(a))), 3)
 
 
-def compute_location_similarity(
-    lost_location: str | None,
-    found_location: str | None,
-    *,
-    lost_coords: tuple[float | None, float | None] | None = None,
-    found_coords: tuple[float | None, float | None] | None = None,
-) -> tuple[float | None, list[str], list[str], list[str]]:
-    """Deterministic text + optional Haversine geographic similarity (never invents coordinates)."""
+def _compute_geo_location_score(
+    lost_coords: tuple[float | None, float | None] | None,
+    found_coords: tuple[float | None, float | None] | None,
+) -> tuple[float | None, list[str], list[str]]:
+    """Score geographic distance between coordinate pairs when both are provided."""
     has_geo = (
         lost_coords is not None
         and found_coords is not None
@@ -94,70 +91,73 @@ def compute_location_similarity(
         and found_coords[0] is not None
         and found_coords[1] is not None
     )
+    if not has_geo:
+        return None, [], []
 
-    geo_score: float | None = None
-    geo_match: list[str] = []
-    geo_conflict: list[str] = []
-    if has_geo:
-        dist_km = haversine_distance_km(
-            float(lost_coords[0]),
-            float(lost_coords[1]),
-            float(found_coords[0]),
-            float(found_coords[1]),
-        )
-        if dist_km <= 0.15:
-            geo_score = 98.0
-        elif dist_km <= 0.5:
-            geo_score = 90.0
-        elif dist_km <= 1.5:
-            geo_score = 78.0
-        elif dist_km <= 5.0:
-            geo_score = 60.0
-        elif dist_km <= 15.0:
-            geo_score = 40.0
-        else:
-            geo_score = 20.0
+    dist_km = haversine_distance_km(
+        float(lost_coords[0]),
+        float(lost_coords[1]),
+        float(found_coords[0]),
+        float(found_coords[1]),
+    )
+    thresholds = ((0.15, 98.0), (0.5, 90.0), (1.5, 78.0), (5.0, 60.0), (15.0, 40.0))
+    geo_score = next((score for limit, score in thresholds if dist_km <= limit), 20.0)
+    if dist_km <= 2.0:
+        return geo_score, [f"Close geographic coordinates ({dist_km:.2f} km apart)"], []
+    return geo_score, [], [f"Distant map coordinates ({dist_km:.2f} km apart)"]
 
-        if dist_km <= 2.0:
-            geo_match.append(f"Close geographic coordinates ({dist_km:.2f} km apart)")
-        else:
-            geo_conflict.append(f"Distant map coordinates ({dist_km:.2f} km apart)")
 
-    text_score: float | None = None
-    text_match: list[str] = []
-    text_conflict: list[str] = []
-    text_missing: list[str] = []
-
+def _compute_text_location_score(
+    lost_location: str | None, found_location: str | None
+) -> tuple[float | None, list[str], list[str], list[str]]:
+    """Compare text location phrases via normalization and token overlap."""
     if not lost_location or not lost_location.strip() or not found_location or not found_location.strip():
-        text_missing.append("Location text missing on one or both reports.")
-    else:
-        l_norm = re.sub(r"\s+", " ", lost_location.strip().lower())
-        f_norm = re.sub(r"\s+", " ", found_location.strip().lower())
+        return None, [], [], ["Location text missing on one or both reports."]
 
-        if l_norm == f_norm:
-            text_score = 100.0
-            text_match.append(f"Exact location match: '{found_location.strip()}'")
-        elif l_norm in f_norm or f_norm in l_norm:
-            text_score = 88.0
-            text_match.append(
-                f"Overlapping location reference ('{lost_location.strip()}' / '{found_location.strip()}')"
-            )
-        else:
-            l_tokens = _tokenize_location(l_norm)
-            f_tokens = _tokenize_location(f_norm)
-            if not l_tokens or not f_tokens:
-                text_missing.append("Location phrases too generic to compare reliably.")
-            else:
-                overlap = l_tokens & f_tokens
-                if overlap:
-                    jaccard = len(overlap) / len(l_tokens | f_tokens)
-                    text_score = round(min(92.0, 45.0 + jaccard * 50.0), 2)
-                    text_match.append(f"Shared location terms: {', '.join(sorted(overlap))}")
-                else:
-                    text_score = 25.0
-                    text_conflict.append(
-                        f"Different reported locations ('{lost_location.strip()}' vs '{found_location.strip()}')"
-                    )
+    l_norm = re.sub(r"\s+", " ", lost_location.strip().lower())
+    f_norm = re.sub(r"\s+", " ", found_location.strip().lower())
+    if l_norm == f_norm:
+        return 100.0, [f"Exact location match: '{found_location.strip()}'"], [], []
+    if l_norm in f_norm or f_norm in l_norm:
+        return (
+            88.0,
+            [f"Overlapping location reference ('{lost_location.strip()}' / '{found_location.strip()}')"],
+            [],
+            [],
+        )
+    l_tokens = _tokenize_location(l_norm)
+    f_tokens = _tokenize_location(f_norm)
+    if not l_tokens or not f_tokens:
+        return None, [], [], ["Location phrases too generic to compare reliably."]
+    overlap = l_tokens & f_tokens
+    if overlap:
+        jaccard = len(overlap) / len(l_tokens | f_tokens)
+        return (
+            round(min(92.0, 45.0 + jaccard * 50.0), 2),
+            [f"Shared location terms: {', '.join(sorted(overlap))}"],
+            [],
+            [],
+        )
+    return (
+        25.0,
+        [],
+        [f"Different reported locations ('{lost_location.strip()}' vs '{found_location.strip()}')"],
+        [],
+    )
+
+
+def compute_location_similarity(
+    lost_location: str | None,
+    found_location: str | None,
+    *,
+    lost_coords: tuple[float | None, float | None] | None = None,
+    found_coords: tuple[float | None, float | None] | None = None,
+) -> tuple[float | None, list[str], list[str], list[str]]:
+    """Deterministic text + optional Haversine geographic similarity (never invents coordinates)."""
+    geo_score, geo_match, geo_conflict = _compute_geo_location_score(lost_coords, found_coords)
+    text_score, text_match, text_conflict, text_missing = _compute_text_location_score(
+        lost_location, found_location
+    )
 
     if geo_score is not None and text_score is not None:
         combined = round(0.6 * geo_score + 0.4 * text_score, 2)

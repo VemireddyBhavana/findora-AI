@@ -4,6 +4,8 @@ import argparse
 import getpass
 import sys
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.database import SessionLocal, init_db
 from app.models.user import User
 from app.utils.security import hash_password
@@ -48,6 +50,7 @@ def promote_admin(email: str) -> None:
 
 
 def main() -> int:
+    """Parse CLI arguments and execute administrative user provisioning."""
     parser = argparse.ArgumentParser(description="Findora AI Admin Management CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -67,7 +70,7 @@ def main() -> int:
         elif args.command == "promote-admin":
             promote_admin(args.email)
         return 0
-    except Exception as exc:
+    except (ValueError, SQLAlchemyError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

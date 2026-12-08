@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from pwdlib import PasswordHash
+from pwdlib.exceptions import PwdlibError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.orm import Session
 
@@ -75,7 +76,7 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
     """Verify a plaintext password against a stored Argon2 hash."""
     try:
         return password_hasher.verify(plain_password, password_hash)
-    except Exception:
+    except (PwdlibError, ValueError, TypeError):
         return False
 
 

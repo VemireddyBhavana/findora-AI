@@ -23,7 +23,7 @@ def _parse_json_list(raw: str | None) -> list[str]:
     try:
         parsed = json.loads(raw)
         return [str(x) for x in parsed] if isinstance(parsed, list) else []
-    except Exception:
+    except (json.JSONDecodeError, TypeError, ValueError):
         return []
 
 

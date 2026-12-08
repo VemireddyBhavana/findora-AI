@@ -33,28 +33,31 @@ AGENT_CLASSES = [
 ]
 
 
-@router.get("/status", response_model=list[AgentStatusItem])
-def get_agents_status(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Return real status of all 7 agents from latest authorized investigation logs."""
-    # Find most recent investigation accessible to user (or system-wide for admin)
+def _get_latest_authorized_investigation(
+    db: Session, current_user: User
+) -> Investigation | None:
+    """Return the latest investigation visible to the current user."""
     inv_query = db.query(Investigation).order_by(Investigation.created_at.desc())
-    latest_inv = None
     if current_user.role == "admin":
-        latest_inv = inv_query.first()
-    else:
-        my_lost = {r[0] for r in db.query(LostItem.id).filter(LostItem.user_id == current_user.id).all()}
-        my_found = {r[0] for r in db.query(FoundItem.id).filter(FoundItem.user_id == current_user.id).all()}
-        for inv in inv_query.limit(30).all():
-            if (inv.trigger_report_type == "lost" and inv.trigger_report_id in my_lost) or (
-                inv.trigger_report_type == "found" and inv.trigger_report_id in my_found
-            ):
-                latest_inv = inv
-                break
+        return inv_query.first()
+    my_lost = {
+        r[0] for r in db.query(LostItem.id).filter(LostItem.user_id == current_user.id).all()
+    }
+    my_found = {
+        r[0] for r in db.query(FoundItem.id).filter(FoundItem.user_id == current_user.id).all()
+    }
+    for inv in inv_query.limit(30).all():
+        if (inv.trigger_report_type == "lost" and inv.trigger_report_id in my_lost) or (
+            inv.trigger_report_type == "found" and inv.trigger_report_id in my_found
+        ):
+            return inv
+    return None
 
+
+def _collect_agent_logs(db: Session, current_user: User) -> dict[str, AgentLog]:
+    """Collect the latest authorized AgentLog entry keyed by agent name."""
     logs_by_agent: dict[str, AgentLog] = {}
+    latest_inv = _get_latest_authorized_investigation(db, current_user)
     if latest_inv:
         logs = (
             db.query(AgentLog)
@@ -65,7 +68,6 @@ def get_agents_status(
         for log in logs:
             logs_by_agent[log.agent_name] = log
 
-    # Also inspect latest authorized claim logs (for VerificationAgent / RecoveryAgent fallback)
     claim_q = db.query(OwnershipClaim.id).order_by(OwnershipClaim.updated_at.desc())
     if current_user.role != "admin":
         claim_q = claim_q.filter(
@@ -82,7 +84,16 @@ def get_agents_status(
         )
         for log in claim_logs:
             logs_by_agent[log.agent_name] = log
+    return logs_by_agent
 
+
+@router.get("/status", response_model=list[AgentStatusItem])
+def get_agents_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return real status of all 7 agents from latest authorized investigation logs."""
+    logs_by_agent = _collect_agent_logs(db, current_user)
     result: list[AgentStatusItem] = []
     for agent_id, cls, display_name in AGENT_CLASSES:
         instance = cls()
@@ -93,11 +104,11 @@ def get_agents_status(
                     name=display_name,
                     role=instance.role,
                     implemented=False,
-                    status="pending_implementation",
+                    status="unavailable",
                     responsibility=" ".join(instance.responsibilities[:2]),
-                    latest_action="Pending Phase 5 implementation",
+                    latest_action="Agent module inactive",
                     duration_ms=None,
-                    output_summary="Verification and recovery workflows activate in Phase 5.",
+                    output_summary="This agent module is currently disabled in configuration.",
                     last_updated=None,
                 )
             )

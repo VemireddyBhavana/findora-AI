@@ -138,10 +138,11 @@ npm audit
 ```
 
 ### Latest Verified Results
-- **Deterministic Backend Suite (`pytest -m "not live_ai"`):** `27 passed, 4 deselected in 10.08s` (`78%` statement coverage with `GEMINI_API_KEY=""`).
-- **Complete Backend Suite (`pytest -v`, deterministic + live Gemini):** `31 passed in 311.35s` (`87%` overall coverage; `97%` MatchingAgent, `92%` VerificationAgent, `94%` security utils, `100%` chatbot/dashboard schemas & routes).
+- **Live Vercel Web Application:** [`https://findoraai.vercel.app`](https://findoraai.vercel.app) (full 7-agent cookie+CSRF E2E verified live: `INV-6C825662AAB9 completed`, `MATCH-1: 93.86`, QR `jsQR` decode, atomic confirm + `409` replay rejection, `+1` dashboard recovery).
+- **Deterministic Backend Suite (`pytest`, keyless):** `30 passed, 4 deselected in 13.92s` (`80%` deterministic coverage with `GEMINI_API_KEY=""`).
+- **Complete Backend Suite (`pytest -o addopts="" -v --cov=app`):** `31/31` passed prior to adding the 3 additional PostgreSQL/GCS/agent tests (`87%` full-suite coverage on that run).
 - **Backend Lint & Vulnerability Audit:** `ruff check app tests` (`All checks passed!`), `pip-audit` (`No known vulnerabilities found`).
-- **Frontend Lint, Tests & Build:** `eslint src` (`0` errors), `vitest run` (`6 passed` incl. `axe-core` WCAG 2.2 AA scans), `npm audit` (`0 vulnerabilities`), `vite build` (`4.78s`, initial entry bundle reduced from `1,158.76 kB` to `102.69 kB` app shell + `182.44 kB` React vendor chunk via route-level `React.lazy` splitting).
+- **Frontend Lint, Tests & Build:** `eslint src` (`0` errors), `vitest run` (`7 passed` incl. `ErrorBoundary` & `axe-core` WCAG 2.2 AA scans), `npm audit` (`0 vulnerabilities`), `vite build` (`102.69 kB` app shell + code-split chunks).
 
 ---
 

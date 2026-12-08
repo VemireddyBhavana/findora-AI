@@ -16,6 +16,7 @@ class UserRegisterRequest(BaseModel):
     @field_validator("full_name")
     @classmethod
     def clean_name(cls, value: str) -> str:
+        """Trim and validate non-empty display name."""
         cleaned = value.strip()
         if len(cleaned) < 2:
             raise ValueError("Full name must be at least 2 characters.")
@@ -24,11 +25,13 @@ class UserRegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
+        """Normalize email address to lowercase without whitespace."""
         return str(value).strip().lower()
 
     @field_validator("institution_name")
     @classmethod
     def clean_institution(cls, value: str | None) -> str | None:
+        """Trim optional institution name or return None if blank."""
         if value is None:
             return None
         cleaned = value.strip()
@@ -44,6 +47,7 @@ class UserLoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
+        """Normalize login email address to lowercase."""
         return str(value).strip().lower()
 
 
@@ -56,6 +60,7 @@ class UserUpdateRequest(BaseModel):
     @field_validator("full_name")
     @classmethod
     def clean_name(cls, value: str | None) -> str | None:
+        """Trim and validate updated display name when provided."""
         if value is None:
             return None
         cleaned = value.strip()
@@ -66,6 +71,7 @@ class UserUpdateRequest(BaseModel):
     @field_validator("institution_name")
     @classmethod
     def clean_institution(cls, value: str | None) -> str | None:
+        """Trim optional institution update string."""
         if value is None:
             return None
         return value.strip() or None

@@ -123,10 +123,12 @@ if _serve_spa:
 
     @app.get("/", include_in_schema=False)
     def serve_spa_index():
+        """Serve the built React SPA entrypoint."""
         return FileResponse(_static_root / "index.html")
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_spa_fallback(full_path: str):
+        """Serve static SPA files safely or fall back to index.html for client routes."""
         if full_path.startswith("api/") or full_path == "api":
             raise HTTPException(status_code=404, detail="API endpoint not found.")
         static_resolved = _static_root.resolve()

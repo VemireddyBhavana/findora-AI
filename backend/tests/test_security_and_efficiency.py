@@ -268,3 +268,79 @@ def test_database_init_db_uses_portable_inspector(tmp_path):
     for table in ("users", "lost_items", "found_items", "matches", "recovery_tokens", "agent_logs"):
         assert insp.has_table(table)
     eng.dispose()
+
+
+def test_agents_status_endpoint_and_claim_cancel_authorization(tmp_path, monkeypatch):
+    """Verify /api/agents/status returns all 7 agents cleanly and claim cancellation enforces ownership."""
+    SessionLocal, _ = _build_client(tmp_path, monkeypatch)
+    try:
+        with TestClient(fastapi_app) as client:
+            ua = client.post(
+                "/api/auth/register",
+                json={"full_name": "Agent User A", "email": "ag_a@example.com", "password": "StrongPassword123!"},
+            ).json()
+            ub = client.post(
+                "/api/auth/register",
+                json={"full_name": "Agent User B", "email": "ag_b@example.com", "password": "StrongPassword123!"},
+            ).json()
+            ha = {"Authorization": f"Bearer {ua['access_token']}"}
+            hb = {"Authorization": f"Bearer {ub['access_token']}"}
+
+            agents = client.get("/api/agents/status", headers=ha)
+            assert agents.status_code == 200
+            agent_list = agents.json()
+            assert len(agent_list) == 7
+            assert all(a["implemented"] is True for a in agent_list)
+
+            lost = client.post(
+                "/api/reports/lost",
+                headers=ha,
+                data={
+                    "item_name": "Black Leather Wallet",
+                    "category": "Wallets",
+                    "description": "Black bifold wallet with silver corner clip.",
+                    "colour": "Black",
+                    "last_seen_location": "Student Union",
+                    "date_lost": "2026-12-08",
+                    "time_lost": "14:00",
+                    "contact_preference": "In-App Only",
+                },
+            ).json()
+            found = client.post(
+                "/api/reports/found",
+                headers=hb,
+                data={
+                    "item_name": "Black Wallet",
+                    "category": "Wallets",
+                    "description": "Found black leather wallet near union cafe.",
+                    "found_location": "Student Union Cafe",
+                    "date_found": "2026-12-08",
+                    "time_found": "14:30",
+                    "item_condition": "Good",
+                    "storage_location": "Locker 5",
+                    "confidential_details": "Library card ending 4421 inside",
+                },
+            ).json()
+
+            with SessionLocal() as db:
+                match = Match(
+                    lost_item_id=lost["id"],
+                    found_item_id=found["id"],
+                    description_similarity=82.0,
+                    overall_score=84.0,
+                    status="Potential Match",
+                )
+                db.add(match)
+                db.commit()
+                db.refresh(match)
+                match_id = match.id
+
+            claim = client.post("/api/claims", headers=ha, json={"match_id": match_id}).json()
+            # Finder cannot cancel claimant's claim (403); claimant can cancel (200)
+            assert client.post(f"/api/claims/{claim['id']}/cancel", headers=hb).status_code == 403
+            cancelled = client.post(f"/api/claims/{claim['id']}/cancel", headers=ha)
+            assert cancelled.status_code == 200 and cancelled.json()["claim_status"] == "cancelled"
+            # Cancelling already cancelled claim rejects cleanly (400)
+            assert client.post(f"/api/claims/{claim['id']}/cancel", headers=ha).status_code == 400
+    finally:
+        fastapi_app.dependency_overrides.clear()

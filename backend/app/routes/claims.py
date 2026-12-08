@@ -244,7 +244,7 @@ def _serialize_claim(
         if claim.conflicting_evidence_json:
             try:
                 conflicting = json.loads(claim.conflicting_evidence_json)
-            except Exception:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 conflicting = []
         challenge = (
             latest_challenge
@@ -259,7 +259,7 @@ def _serialize_claim(
         if challenge and challenge.submitted_answers_json:
             try:
                 submitted_attempts = json.loads(challenge.submitted_answers_json)
-            except Exception:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 submitted_attempts = []
 
     return ClaimResponse(
@@ -499,6 +499,7 @@ def get_claim_detail(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Return claim details for an authorized claimant, finder, or administrator."""
     claim = db.query(OwnershipClaim).filter(OwnershipClaim.id == claim_id).first()
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found.")
@@ -512,6 +513,7 @@ def cancel_claim(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Allow claimant or administrator to cancel a non-terminal ownership claim."""
     claim = db.query(OwnershipClaim).filter(OwnershipClaim.id == claim_id).first()
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found.")
@@ -800,6 +802,7 @@ def get_verification_challenge(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Return the active verification challenge questions without revealing answers."""
     claim = db.query(OwnershipClaim).filter(OwnershipClaim.id == claim_id).first()
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found.")
@@ -939,7 +942,7 @@ def submit_verification_answers(
     if ch.submitted_answers_json:
         try:
             history = json.loads(ch.submitted_answers_json)
-        except Exception:
+        except (json.JSONDecodeError, TypeError, ValueError):
             history = []
     history.append(
         {
@@ -1050,6 +1053,7 @@ def request_manual_review(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Escalate an eligible claim to human custodian/admin review."""
     claim = db.query(OwnershipClaim).filter(OwnershipClaim.id == claim_id).first()
     if not claim:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Claim not found.")

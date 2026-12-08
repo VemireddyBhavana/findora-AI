@@ -696,6 +696,80 @@ def get_my_reports(
     )
 
 
+def _apply_lost_filters(
+    lq,
+    *,
+    q: str | None = None,
+    category: str | None = None,
+    colour: str | None = None,
+    location: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    report_status: str | None = None,
+):
+    """Apply public search and facet filters to a LostItem query."""
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        lq = lq.filter(
+            or_(
+                LostItem.item_name.ilike(term),
+                LostItem.description.ilike(term),
+                LostItem.last_seen_location.ilike(term),
+                LostItem.category.ilike(term),
+            )
+        )
+    if category and category.strip():
+        lq = lq.filter(LostItem.category == category.strip())
+    if colour and colour.strip():
+        lq = lq.filter(LostItem.colour.ilike(f"%{colour.strip()}%"))
+    if location and location.strip():
+        lq = lq.filter(LostItem.last_seen_location.ilike(f"%{location.strip()}%"))
+    if date_from and date_from.strip():
+        lq = lq.filter(LostItem.date_lost >= date_from.strip())
+    if date_to and date_to.strip():
+        lq = lq.filter(LostItem.date_lost <= date_to.strip())
+    if report_status and report_status.strip():
+        lq = lq.filter(LostItem.status == report_status.strip())
+    return lq
+
+
+def _apply_found_filters(
+    fq,
+    *,
+    q: str | None = None,
+    category: str | None = None,
+    colour: str | None = None,
+    location: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    report_status: str | None = None,
+):
+    """Apply public search and facet filters to a FoundItem query."""
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        fq = fq.filter(
+            or_(
+                FoundItem.item_name.ilike(term),
+                FoundItem.description.ilike(term),
+                FoundItem.found_location.ilike(term),
+                FoundItem.category.ilike(term),
+            )
+        )
+    if category and category.strip():
+        fq = fq.filter(FoundItem.category == category.strip())
+    if colour and colour.strip():
+        fq = fq.filter(FoundItem.description.ilike(f"%{colour.strip()}%"))
+    if location and location.strip():
+        fq = fq.filter(FoundItem.found_location.ilike(f"%{location.strip()}%"))
+    if date_from and date_from.strip():
+        fq = fq.filter(FoundItem.date_found >= date_from.strip())
+    if date_to and date_to.strip():
+        fq = fq.filter(FoundItem.date_found <= date_to.strip())
+    if report_status and report_status.strip():
+        fq = fq.filter(FoundItem.status == report_status.strip())
+    return fq
+
+
 @router.get("/reports", response_model=PaginatedReportsResponse)
 def explore_reports(
     item_type: Literal["all", "lost", "found"] = Query(default="all"),
@@ -713,64 +787,25 @@ def explore_reports(
 ):
     """Combined public search and filtering across lost and found reports."""
     combined: list[CombinedReportItem] = []
+    filter_kwargs = {
+        "q": q,
+        "category": category,
+        "colour": colour,
+        "location": location,
+        "date_from": date_from,
+        "date_to": date_to,
+        "report_status": report_status,
+    }
 
     if item_type in ("all", "lost"):
-        lq = db.query(LostItem)
-        if q and q.strip():
-            term = f"%{q.strip()}%"
-            lq = lq.filter(
-                or_(
-                    LostItem.item_name.ilike(term),
-                    LostItem.description.ilike(term),
-                    LostItem.last_seen_location.ilike(term),
-                    LostItem.category.ilike(term),
-                )
-            )
-        if category and category.strip():
-            lq = lq.filter(LostItem.category == category.strip())
-        if colour and colour.strip():
-            lq = lq.filter(LostItem.colour.ilike(f"%{colour.strip()}%"))
-        if location and location.strip():
-            lq = lq.filter(LostItem.last_seen_location.ilike(f"%{location.strip()}%"))
-        if date_from and date_from.strip():
-            lq = lq.filter(LostItem.date_lost >= date_from.strip())
-        if date_to and date_to.strip():
-            lq = lq.filter(LostItem.date_lost <= date_to.strip())
-        if report_status and report_status.strip():
-            lq = lq.filter(LostItem.status == report_status.strip())
-        lost_rows = lq.all()
+        lost_rows = _apply_lost_filters(db.query(LostItem), **filter_kwargs).all()
         lost_counts = _batch_lost_match_counts(db, [row.id for row in lost_rows])
-        for row in lost_rows:
-            combined.append(_lost_to_combined(row, lost_counts.get(row.id, 0)))
+        combined.extend(_lost_to_combined(row, lost_counts.get(row.id, 0)) for row in lost_rows)
 
     if item_type in ("all", "found"):
-        fq = db.query(FoundItem)
-        if q and q.strip():
-            term = f"%{q.strip()}%"
-            fq = fq.filter(
-                or_(
-                    FoundItem.item_name.ilike(term),
-                    FoundItem.description.ilike(term),
-                    FoundItem.found_location.ilike(term),
-                    FoundItem.category.ilike(term),
-                )
-            )
-        if category and category.strip():
-            fq = fq.filter(FoundItem.category == category.strip())
-        if colour and colour.strip():
-            fq = fq.filter(FoundItem.description.ilike(f"%{colour.strip()}%"))
-        if location and location.strip():
-            fq = fq.filter(FoundItem.found_location.ilike(f"%{location.strip()}%"))
-        if date_from and date_from.strip():
-            fq = fq.filter(FoundItem.date_found >= date_from.strip())
-        if date_to and date_to.strip():
-            fq = fq.filter(FoundItem.date_found <= date_to.strip())
-        if report_status and report_status.strip():
-            fq = fq.filter(FoundItem.status == report_status.strip())
-        found_rows = fq.all()
+        found_rows = _apply_found_filters(db.query(FoundItem), **filter_kwargs).all()
         found_counts = _batch_found_match_counts(db, [row.id for row in found_rows])
-        for row in found_rows:
-            combined.append(_found_to_combined(row, found_counts.get(row.id, 0)))
+        combined.extend(_found_to_combined(row, found_counts.get(row.id, 0)) for row in found_rows)
 
     reverse = sort == "newest"
     combined.sort(key=lambda item: item.created_at, reverse=reverse)
@@ -829,12 +864,12 @@ def get_report_analysis(
     if latest.image_analysis:
         try:
             img_json = json.loads(latest.image_analysis)
-        except Exception:
+        except (json.JSONDecodeError, TypeError, ValueError):
             img_json = None
     if latest.context_analysis:
         try:
             ctx_json = json.loads(latest.context_analysis)
-        except Exception:
+        except (json.JSONDecodeError, TypeError, ValueError):
             ctx_json = None
 
     return ReportAnalysisResponse(
