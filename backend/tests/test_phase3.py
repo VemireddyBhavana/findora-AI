@@ -1,7 +1,7 @@
 """Phase 3 backend integration tests using an isolated temporary SQLite DB and upload dir."""
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -151,7 +151,7 @@ def test_auth_lifecycle_and_security(isolated_env):
         {
             "sub": str(user["id"]),
             "role": "user",
-            "exp": int((datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()),
+            "exp": int((datetime.now(UTC) - timedelta(minutes=5)).timestamp()),
         },
         settings.JWT_SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM,

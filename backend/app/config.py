@@ -3,6 +3,7 @@
 import os
 import secrets
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,6 +29,12 @@ class Settings:
     )
     JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
     JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "1440") or "1440")
+    AUTH_RATE_LIMIT_MAX_ATTEMPTS: int = int(
+        os.getenv("AUTH_RATE_LIMIT_MAX_ATTEMPTS", "25") or "25"
+    )
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: int = int(
+        os.getenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "60") or "60"
+    )
     AUTH_COOKIE_NAME: str = "findora_access_token"
     COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
     COOKIE_SAMESITE: str = (os.getenv("COOKIE_SAMESITE", "lax").strip().lower() or "lax")

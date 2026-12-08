@@ -4,7 +4,7 @@ import json
 import random
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
+from typing import Any, TypeVar
 
 import httpx
 from google import genai
@@ -34,7 +34,7 @@ class GeminiService:
     def __init__(self) -> None:
         self._api_key = settings.GEMINI_API_KEY
         self._model = settings.GEMINI_MODEL
-        self._verified_model: Optional[str] = None
+        self._verified_model: str | None = None
         self._verified_at: float = 0.0
         self._semaphore = threading.BoundedSemaphore(
             max(1, settings.GEMINI_MAX_CONCURRENCY)
@@ -55,7 +55,7 @@ class GeminiService:
         """Return the configured Gemini model identifier."""
         return self._model
 
-    def _create_client(self, timeout_seconds: Optional[int] = None) -> genai.Client:
+    def _create_client(self, timeout_seconds: int | None = None) -> genai.Client:
         """Instantiate an authenticated google-genai client server-side."""
         if not self.is_api_key_configured:
             raise GeminiExecutionError(
@@ -69,7 +69,7 @@ class GeminiService:
             http_options=types.HttpOptions(timeout=timeout_ms),
         )
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Return Gemini configuration presence and live operational verification.
 
         Never exposes the API key and never reports operational status unless
@@ -144,9 +144,7 @@ class GeminiService:
             return exc.retryable
         if isinstance(exc, genai_errors.APIError):
             code = getattr(exc, "code", None)
-            if code in (429, 500, 502, 503, 504):
-                return True
-            return False
+            return code in (429, 500, 502, 503, 504)
         return isinstance(
             exc,
             (
@@ -160,7 +158,7 @@ class GeminiService:
     def _run_with_retries(self, fn):
         """Execute a Gemini SDK call with concurrency limit and exponential backoff."""
         max_attempts = max(1, settings.GEMINI_MAX_RETRIES + 1)
-        last_exc: Optional[Exception] = None
+        last_exc: Exception | None = None
 
         for attempt in range(max_attempts):
             try:
@@ -194,10 +192,10 @@ class GeminiService:
         *,
         system_instruction: str,
         prompt: str,
-        response_schema: Type[T],
-        images: Optional[List[Tuple[bytes, str]]] = None,
+        response_schema: type[T],
+        images: list[tuple[bytes, str]] | None = None,
         temperature: float = 0.1,
-    ) -> Tuple[T, int]:
+    ) -> tuple[T, int]:
         """Call Gemini and return a validated Pydantic model alongside execution duration_ms."""
         if not self.is_api_key_configured or not self.is_model_configured:
             raise GeminiExecutionError(
@@ -205,7 +203,7 @@ class GeminiService:
                 error_type="ConfigurationError",
             )
 
-        contents: List[Any] = [prompt]
+        contents: list[Any] = [prompt]
         if images:
             for img_bytes, mime_type in images:
                 contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
@@ -252,7 +250,7 @@ class GeminiService:
         prompt: str,
         temperature: float = 0.3,
         max_output_tokens: int = 600,
-    ) -> Tuple[str, int]:
+    ) -> tuple[str, int]:
         """Call Gemini for grounded conversational text output."""
         if not self.is_api_key_configured or not self.is_model_configured:
             raise GeminiExecutionError(

@@ -51,7 +51,9 @@ export default function AppLayout() {
     refreshUnreadCount();
     if (!isAuthenticated) return undefined;
     const timer = setInterval(() => {
-      refreshUnreadCount();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        refreshUnreadCount();
+      }
     }, 20000);
     return () => clearInterval(timer);
   }, [refreshUnreadCount, isAuthenticated]);
@@ -63,6 +65,12 @@ export default function AppLayout() {
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-[#6D28D9] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed((prev) => !prev)}
@@ -80,7 +88,11 @@ export default function AppLayout() {
           unreadCount={unreadCount}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
+        >
           <Outlet
             context={{
               health,

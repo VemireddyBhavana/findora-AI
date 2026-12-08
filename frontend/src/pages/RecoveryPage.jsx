@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -109,10 +109,8 @@ export default function RecoveryPage() {
     loadData();
   }, [loadData]);
 
-  const expiryText = useMemo(() => {
-    const exp = issuedPass?.expires_at || tokenStatus?.expires_at;
-    return exp ? formatCountdown(exp) : null;
-  }, [issuedPass?.expires_at, tokenStatus?.expires_at, tick]);
+  const expiryTarget = issuedPass?.expires_at || tokenStatus?.expires_at;
+  const expiryText = tick >= 0 && expiryTarget ? formatCountdown(expiryTarget) : null;
 
   const handleIssueOrRegenerate = async (regenerate) => {
     if (!selectedClaim) return;
@@ -488,8 +486,12 @@ export default function RecoveryPage() {
                 ref={videoRef}
                 autoPlay
                 playsInline
+                muted
+                aria-label="Live QR scanner camera feed"
                 className="h-48 w-full rounded-xl border border-[#E2E8F0] bg-black object-cover"
-              />
+              >
+                <track kind="captions" src="data:text/vtt,WEBVTT" label="Silent camera stream" default />
+              </video>
             )}
             {cameraNotice && (
               <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
@@ -498,10 +500,11 @@ export default function RecoveryPage() {
             )}
 
             <form onSubmit={handleValidateToken} className="space-y-3">
-              <label className="block font-semibold text-[#0F172A]">
+              <label htmlFor="recovery-token-input" className="block font-semibold text-[#0F172A]">
                 Recovery Token
               </label>
               <input
+                id="recovery-token-input"
                 type="text"
                 value={manualToken}
                 onChange={(e) => setManualToken(e.target.value)}

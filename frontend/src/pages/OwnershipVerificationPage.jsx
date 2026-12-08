@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -92,10 +92,8 @@ export default function OwnershipVerificationPage() {
     loadVerificationContext();
   }, [loadVerificationContext]);
 
-  const expiryText = useMemo(
-    () => (challenge?.expires_at ? formatCountdown(challenge.expires_at) : null),
-    [challenge?.expires_at, tick]
-  );
+  // Trigger periodic 1s re-render via tick so expiryText countdown stays fresh.
+  const expiryText = tick >= 0 && challenge?.expires_at ? formatCountdown(challenge.expires_at) : null;
 
   const handleStartChallenge = async () => {
     if (!claim) return;

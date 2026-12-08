@@ -1,6 +1,6 @@
 """Notification Agent — generates real in-app alerts for qualifying potential matches."""
 
-from typing import List, Optional
+
 from sqlalchemy.orm import Session
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -27,9 +27,9 @@ class NotificationAgent(BaseAgent):
         match: Match,
         lost_item: LostItem,
         found_item: FoundItem,
-    ) -> List[Notification]:
+    ) -> list[Notification]:
         """Create deduplicated match notifications for lost and found owners."""
-        created: List[Notification] = []
+        created: list[Notification] = []
         related_ref = f"match:{match.id}"
         classification = match.match_classification or "Potential match"
         score_text = f"{match.overall_score:.1f}%" if match.overall_score is not None else "N/A"
@@ -102,7 +102,7 @@ class NotificationAgent(BaseAgent):
         related_entity_id: str,
         deduplicate: bool = True,
         commit: bool = True,
-    ) -> Optional[Notification]:
+    ) -> Notification | None:
         """Persist a single notification safely without exposing answers or raw tokens."""
         if deduplicate:
             existing = (

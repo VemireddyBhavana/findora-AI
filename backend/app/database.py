@@ -1,8 +1,9 @@
 """SQLAlchemy database configuration, session management, safe migrations, and health check."""
 
-from typing import Generator
+from collections.abc import Generator
+
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from app.config import settings
 
@@ -125,6 +126,33 @@ def init_db(target_engine=None) -> None:
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_single_approved_claim_per_found_item "
                 "ON ownership_claims(found_item_id) "
                 "WHERE claim_status IN ('approved', 'recovery_ready', 'recovered')"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_matches_lost_score ON matches(lost_item_id, overall_score)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_matches_found_score ON matches(found_item_id, overall_score)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created "
+                "ON notifications(user_id, is_read, created_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_agent_logs_inv_id ON agent_logs(investigation_id, id)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_investigations_status_created "
+                "ON investigations(investigation_status, created_at)"
             )
         )
 

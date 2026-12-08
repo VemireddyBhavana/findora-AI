@@ -2,12 +2,13 @@
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
 from app.config import settings
-from app.services.gemini_service import GeminiExecutionError, gemini_service
+from app.services.gemini_service import gemini_service
 
 DISALLOWED_TOPICS = (
     "password",
@@ -59,8 +60,8 @@ class QuestionGenerationSchema(BaseModel):
     """Structured Gemini output for ownership question generation."""
 
     sufficient_evidence: bool
-    insufficient_reason: Optional[str] = None
-    questions: List[GeneratedQuestionItem] = Field(default_factory=list, max_length=4)
+    insufficient_reason: str | None = None
+    questions: list[GeneratedQuestionItem] = Field(default_factory=list, max_length=4)
 
 
 class QuestionEvaluationItem(BaseModel):
@@ -77,11 +78,11 @@ class QuestionEvaluationItem(BaseModel):
 class AnswerEvaluationSchema(BaseModel):
     """Structured Gemini output for full challenge evaluation."""
 
-    question_results: List[QuestionEvaluationItem] = Field(default_factory=list)
+    question_results: list[QuestionEvaluationItem] = Field(default_factory=list)
     overall_summary: str = ""
 
 
-def _is_evidence_substantive(confidential_details: Optional[str], extra_private_features: Optional[str]) -> bool:
+def _is_evidence_substantive(confidential_details: str | None, extra_private_features: str | None) -> bool:
     """Reject empty or overly vague confidential evidence deterministically before calling Gemini."""
     combined = f"{confidential_details or ''} {extra_private_features or ''}".strip()
     cleaned = re.sub(r"[^a-zA-Z0-9\s]", " ", combined).strip().lower()
@@ -107,11 +108,11 @@ class VerificationAgent(BaseAgent):
     def generate_questions(
         self,
         *,
-        lost_public: Dict[str, Any],
-        lost_private_features: Optional[str],
-        found_public: Dict[str, Any],
-        confidential_details: Optional[str],
-    ) -> Tuple[QuestionGenerationSchema, int]:
+        lost_public: dict[str, Any],
+        lost_private_features: str | None,
+        found_public: dict[str, Any],
+        confidential_details: str | None,
+    ) -> tuple[QuestionGenerationSchema, int]:
         """Generate up to 3 confidential ownership questions via Gemini. Raises GeminiExecutionError on API failure."""
         if not _is_evidence_substantive(confidential_details, lost_private_features):
             return (
@@ -141,7 +142,7 @@ class VerificationAgent(BaseAgent):
         )
 
         # Filter out any unsafe questions referencing disallowed sensitive topics
-        safe_questions: List[GeneratedQuestionItem] = []
+        safe_questions: list[GeneratedQuestionItem] = []
         for idx, q in enumerate(result.questions[:3], start=1):
             low = q.question_text.lower()
             if any(term in low for term in DISALLOWED_TOPICS):
@@ -174,11 +175,11 @@ class VerificationAgent(BaseAgent):
     def evaluate_answers(
         self,
         *,
-        protected_questions: List[Dict[str, Any]],
-        protected_references: List[Dict[str, Any]],
-        confidential_details: Optional[str],
-        claimant_answers: List[Dict[str, str]],
-    ) -> Tuple[float, str, List[str], Dict[str, Any], int]:
+        protected_questions: list[dict[str, Any]],
+        protected_references: list[dict[str, Any]],
+        confidential_details: str | None,
+        claimant_answers: list[dict[str, str]],
+    ) -> tuple[float, str, list[str], dict[str, Any], int]:
         """Evaluate submitted claimant answers via Gemini and compute bounded verification verdict.
 
         Returns (score, verification_status, conflicting_evidence, evaluation_payload, duration_ms).
@@ -214,10 +215,10 @@ class VerificationAgent(BaseAgent):
         )
 
         results_by_qid = {r.question_id: r for r in raw_eval.question_results}
-        question_scores: List[float] = []
-        contradictions: List[str] = []
+        question_scores: list[float] = []
+        contradictions: list[str] = []
         strong_matches = 0
-        normalized_results: List[Dict[str, Any]] = []
+        normalized_results: list[dict[str, Any]] = []
 
         for q in protected_questions:
             qid = q["question_id"]

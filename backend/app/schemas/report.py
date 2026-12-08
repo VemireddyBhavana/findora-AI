@@ -1,7 +1,7 @@
 """Pydantic schemas for lost/found reports, dashboard statistics, notifications, and admin."""
 
 from datetime import datetime
-from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 from app.schemas.ai import AgentLogResponse
@@ -17,14 +17,14 @@ class LostItemPublicResponse(BaseModel):
     category: str
     description: str
     colour: str
-    brand: Optional[str] = None
+    brand: str | None = None
     last_seen_location: str
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    latitude: float | None = None
+    longitude: float | None = None
     date_lost: str
     time_lost: str
-    distinguishing_features: Optional[str] = None
-    image_url: Optional[str] = None
+    distinguishing_features: str | None = None
+    image_url: str | None = None
     status: str
     match_count: int = 0
     created_at: datetime
@@ -40,18 +40,18 @@ class LostItemOwnerResponse(LostItemPublicResponse):
 class LostItemUpdateRequest(BaseModel):
     """Permitted fields for updating a lost item report."""
 
-    item_name: Optional[str] = Field(default=None, min_length=2, max_length=160)
-    category: Optional[str] = Field(default=None, min_length=2, max_length=60)
-    description: Optional[str] = Field(default=None, min_length=10)
-    colour: Optional[str] = Field(default=None, min_length=1, max_length=60)
-    brand: Optional[str] = Field(default=None, max_length=80)
-    last_seen_location: Optional[str] = Field(default=None, min_length=2, max_length=200)
-    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
-    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
-    date_lost: Optional[str] = Field(default=None, min_length=4, max_length=20)
-    time_lost: Optional[str] = Field(default=None, min_length=3, max_length=20)
-    distinguishing_features: Optional[str] = None
-    contact_preference: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    item_name: str | None = Field(default=None, min_length=2, max_length=160)
+    category: str | None = Field(default=None, min_length=2, max_length=60)
+    description: str | None = Field(default=None, min_length=10)
+    colour: str | None = Field(default=None, min_length=1, max_length=60)
+    brand: str | None = Field(default=None, max_length=80)
+    last_seen_location: str | None = Field(default=None, min_length=2, max_length=200)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    date_lost: str | None = Field(default=None, min_length=4, max_length=20)
+    time_lost: str | None = Field(default=None, min_length=3, max_length=20)
+    distinguishing_features: str | None = None
+    contact_preference: str | None = Field(default=None, min_length=2, max_length=80)
 
 
 class FoundItemPublicResponse(BaseModel):
@@ -64,11 +64,11 @@ class FoundItemPublicResponse(BaseModel):
     category: str
     description: str
     found_location: str
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    latitude: float | None = None
+    longitude: float | None = None
     date_found: str
     time_found: str
-    image_url: Optional[str] = None
+    image_url: str | None = None
     item_condition: str
     status: str
     match_count: int = 0
@@ -86,16 +86,16 @@ class FoundItemOwnerResponse(FoundItemPublicResponse):
 class FoundItemUpdateRequest(BaseModel):
     """Permitted fields for updating a found item report."""
 
-    item_name: Optional[str] = Field(default=None, min_length=2, max_length=160)
-    category: Optional[str] = Field(default=None, min_length=2, max_length=60)
-    description: Optional[str] = Field(default=None, min_length=10)
-    found_location: Optional[str] = Field(default=None, min_length=2, max_length=200)
-    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
-    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
-    date_found: Optional[str] = Field(default=None, min_length=4, max_length=20)
-    time_found: Optional[str] = Field(default=None, min_length=3, max_length=20)
-    item_condition: Optional[str] = Field(default=None, min_length=2, max_length=60)
-    storage_location: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    item_name: str | None = Field(default=None, min_length=2, max_length=160)
+    category: str | None = Field(default=None, min_length=2, max_length=60)
+    description: str | None = Field(default=None, min_length=10)
+    found_location: str | None = Field(default=None, min_length=2, max_length=200)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    date_found: str | None = Field(default=None, min_length=4, max_length=20)
+    time_found: str | None = Field(default=None, min_length=3, max_length=20)
+    item_condition: str | None = Field(default=None, min_length=2, max_length=60)
+    storage_location: str | None = Field(default=None, min_length=2, max_length=200)
 
 
 class CombinedReportItem(BaseModel):
@@ -108,14 +108,14 @@ class CombinedReportItem(BaseModel):
     category: str
     description: str
     location: str
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    latitude: float | None = None
+    longitude: float | None = None
     event_date: str
     event_time: str
-    colour: Optional[str] = None
-    brand: Optional[str] = None
-    item_condition: Optional[str] = None
-    image_url: Optional[str] = None
+    colour: str | None = None
+    brand: str | None = None
+    item_condition: str | None = None
+    image_url: str | None = None
     status: str
     match_count: int = 0
     created_at: datetime
@@ -124,7 +124,7 @@ class CombinedReportItem(BaseModel):
 class PaginatedReportsResponse(BaseModel):
     """Paginated response for public item search."""
 
-    items: List[CombinedReportItem]
+    items: list[CombinedReportItem]
     total: int
     page: int
     page_size: int
@@ -134,8 +134,8 @@ class PaginatedReportsResponse(BaseModel):
 class MyReportsResponse(BaseModel):
     """Authenticated user's lost and found reports."""
 
-    lost_reports: List[LostItemOwnerResponse]
-    found_reports: List[FoundItemOwnerResponse]
+    lost_reports: list[LostItemOwnerResponse]
+    found_reports: list[FoundItemOwnerResponse]
 
 
 class CategoryCountItem(BaseModel):
@@ -176,7 +176,7 @@ class AgentExecutionStatItem(BaseModel):
     total_runs: int
     completed_runs: int
     failed_runs: int
-    avg_duration_ms: Optional[int] = None
+    avg_duration_ms: int | None = None
 
 
 class DashboardStatsResponse(BaseModel):
@@ -195,14 +195,14 @@ class DashboardStatsResponse(BaseModel):
     pending_review_claims: int = 0
     approved_claims: int = 0
     completed_recoveries: int = 0
-    recovery_rate: Optional[float] = None
-    category_distribution: List[CategoryCountItem]
-    activity_over_time: List[ActivityTrendItem]
-    investigation_status_distribution: List[InvestigationStatusItem] = Field(default_factory=list)
-    match_score_distribution: List[MatchScoreBucketItem] = Field(default_factory=list)
-    agent_execution_stats: List[AgentExecutionStatItem] = Field(default_factory=list)
-    recent_reports: List[CombinedReportItem]
-    recent_ai_activity: List[AgentLogResponse] = Field(default_factory=list)
+    recovery_rate: float | None = None
+    category_distribution: list[CategoryCountItem]
+    activity_over_time: list[ActivityTrendItem]
+    investigation_status_distribution: list[InvestigationStatusItem] = Field(default_factory=list)
+    match_score_distribution: list[MatchScoreBucketItem] = Field(default_factory=list)
+    agent_execution_stats: list[AgentExecutionStatItem] = Field(default_factory=list)
+    recent_reports: list[CombinedReportItem]
+    recent_ai_activity: list[AgentLogResponse] = Field(default_factory=list)
 
 
 class NotificationResponse(BaseModel):
@@ -212,7 +212,7 @@ class NotificationResponse(BaseModel):
     notification_type: str
     title: str
     message: str
-    related_entity_id: Optional[str] = None
+    related_entity_id: str | None = None
     is_read: bool
     created_at: datetime
 
@@ -222,7 +222,7 @@ class NotificationResponse(BaseModel):
 class NotificationListResponse(BaseModel):
     """List of user notifications with unread count."""
 
-    notifications: List[NotificationResponse]
+    notifications: list[NotificationResponse]
     unread_count: int
 
 
@@ -239,4 +239,4 @@ class AdminStatsResponse(BaseModel):
     pending_review_claims: int = 0
     approved_claims: int = 0
     completed_recoveries: int = 0
-    recent_reports: List[CombinedReportItem]
+    recent_reports: list[CombinedReportItem]

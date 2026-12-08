@@ -2,7 +2,6 @@
 
 import io
 import json
-from typing import Tuple
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,9 +22,9 @@ from app.agents.vision_agent import VisionComparisonSchema
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app as fastapi_app
-from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem
+from app.models.item import FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import AgentLog, Investigation, Match, Notification, ReportAnalysis
+from app.models.workflow import Investigation, Match, Notification
 from app.routes import reports as reports_route
 from app.services.gemini_service import GeminiExecutionError, gemini_service
 
@@ -69,7 +68,7 @@ def phase4_env(tmp_path, monkeypatch):
     test_engine.dispose()
 
 
-def _register_user(client: TestClient, email: str, full_name: str, password: str = "StrongPass123!") -> Tuple[dict, dict]:
+def _register_user(client: TestClient, email: str, full_name: str, password: str = "StrongPass123!") -> tuple[dict, dict]:
     res = client.post(
         "/api/auth/register",
         json={
@@ -395,6 +394,7 @@ def test_interrupted_investigation_recovery_on_startup(phase4_env):
 # 2. Real Gemini Multi-Agent End-to-End Integration Tests
 # ---------------------------------------------------------------------------
 
+@pytest.mark.live_ai
 def test_real_gemini_matching_objects_e2e(phase4_env):
     """Scenario A: Matching blue bottles submitted by two users -> real Gemini Vision + Context -> Match & Notification."""
     client, SessionLocal, _ = phase4_env
@@ -533,6 +533,7 @@ def test_real_gemini_matching_objects_e2e(phase4_env):
     assert len(dash_b["recent_ai_activity"]) >= 1
 
 
+@pytest.mark.live_ai
 def test_real_gemini_different_objects_and_missing_image(phase4_env):
     """Scenario B (Different objects) + Scenario C (Missing image weight redistribution)."""
     client, SessionLocal, _ = phase4_env

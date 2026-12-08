@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 export default function Select({
@@ -12,7 +12,11 @@ export default function Select({
   className = '',
   ...props
 }) {
-  const selectId = id || props.name;
+  const autoId = useId();
+  const selectId = id || props.name || autoId;
+  const errorId = `${selectId}-error`;
+  const helperId = `${selectId}-helper`;
+  const describedBy = error ? errorId : helperText ? helperId : undefined;
 
   return (
     <div className={className}>
@@ -22,12 +26,15 @@ export default function Select({
           className="mb-1.5 block text-sm font-medium text-[#0F172A]"
         >
           {label}
-          {required && <span className="ml-1 text-[#EF4444]">*</span>}
+          {required && <span className="ml-1 text-[#EF4444]" aria-hidden="true">*</span>}
         </label>
       )}
       <div className="relative">
         <select
           id={selectId}
+          required={required}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={describedBy}
           className={`w-full appearance-none rounded-xl border bg-white py-2.5 pr-10 pl-3.5 text-sm text-[#0F172A] transition-colors focus:outline-none focus:ring-2 ${
             error
               ? 'border-[#EF4444] focus:border-[#EF4444] focus:ring-red-200'
@@ -46,11 +53,17 @@ export default function Select({
             );
           })}
         </select>
-        <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+        <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
       </div>
-      {error && <p className="mt-1.5 text-xs font-medium text-[#EF4444]">{error}</p>}
+      {error && (
+        <p id={errorId} role="alert" className="mt-1.5 text-xs font-medium text-[#B91C1C]">
+          {error}
+        </p>
+      )}
       {!error && helperText && (
-        <p className="mt-1.5 text-xs text-[#64748B]">{helperText}</p>
+        <p id={helperId} className="mt-1.5 text-xs text-[#64748B]">
+          {helperText}
+        </p>
       )}
     </div>
   );

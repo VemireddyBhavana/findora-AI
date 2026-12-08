@@ -1,6 +1,6 @@
 """Authentication and profile endpoints using Argon2, JWT, and HttpOnly cookies."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -15,8 +15,10 @@ from app.schemas.auth import (
 )
 from app.utils.security import (
     CSRF_COOKIE_NAME,
+    auth_rate_limiter,
     create_access_token,
     generate_csrf_token,
+    get_client_ip,
     get_current_user,
     hash_password,
     verify_password,
@@ -53,10 +55,16 @@ def _set_auth_cookies(response: Response, token: str) -> None:
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(
     payload: UserRegisterRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
     """Register a new standard user account (never allows public admin creation)."""
+    auth_rate_limiter.check(
+        f"register:{get_client_ip(request)}",
+        settings.AUTH_RATE_LIMIT_MAX_ATTEMPTS,
+        settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+    )
     existing = db.query(User).filter(User.email == payload.email).first()
     if existing:
         raise HTTPException(
@@ -87,10 +95,16 @@ def register(
 @router.post("/login", response_model=AuthResponse)
 def login(
     payload: UserLoginRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
     """Authenticate an existing user with email and Argon2-verified password."""
+    auth_rate_limiter.check(
+        f"login:{get_client_ip(request)}",
+        settings.AUTH_RATE_LIMIT_MAX_ATTEMPTS,
+        settings.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+    )
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(

@@ -4,7 +4,6 @@ import io
 import re
 import uuid
 from pathlib import Path
-from typing import Optional
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -95,7 +94,7 @@ async def validate_and_save_image(file: UploadFile) -> str:
         ) from exc
 
 
-def delete_stored_image(filename: Optional[str]) -> None:
+def delete_stored_image(filename: str | None) -> None:
     """Safely remove a stored image file by validated UUID filename."""
     if not filename or not SAFE_FILENAME_RE.match(filename):
         return
@@ -105,7 +104,7 @@ def delete_stored_image(filename: Optional[str]) -> None:
         target.unlink(missing_ok=True)
 
 
-def resolve_safe_image_path(filename: str) -> Optional[Path]:
+def resolve_safe_image_path(filename: str) -> Path | None:
     """Resolve an uploaded item image path safely, preventing traversal."""
     if not SAFE_FILENAME_RE.match(filename):
         return None
@@ -116,7 +115,7 @@ def resolve_safe_image_path(filename: str) -> Optional[Path]:
     return candidate
 
 
-def build_image_url(filename: Optional[str]) -> Optional[str]:
+def build_image_url(filename: str | None) -> str | None:
     """Return the public API URL for a stored image filename."""
     if not filename:
         return None

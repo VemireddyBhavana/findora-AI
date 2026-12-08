@@ -4,15 +4,16 @@ import hashlib
 import json
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
 from app.agents.context_agent import ContextAgent, ContextExtractionSchema
-from app.agents.matching_agent import MatchingAgent, MatchEvaluationResult
+from app.agents.matching_agent import MatchEvaluationResult, MatchingAgent
 from app.agents.notification_agent import NotificationAgent
 from app.agents.vision_agent import VisionAgent, VisionExtractionSchema
 from app.config import settings
@@ -33,7 +34,7 @@ RELATED_CATEGORY_GROUPS = [
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _compute_report_hash(report_type: str, report: Any) -> str:
@@ -66,7 +67,7 @@ def _compute_report_hash(report_type: str, report: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _public_dict_for_context(report_type: str, report: Any) -> Dict[str, Optional[str]]:
+def _public_dict_for_context(report_type: str, report: Any) -> dict[str, str | None]:
     """Build strictly public report dict for ContextAgent (excludes confidential/contact data)."""
     if report_type == "lost":
         return {
@@ -114,11 +115,11 @@ def _record_log(
     agent_name: str,
     action: str,
     status: str,
-    started_at: Optional[datetime] = None,
-    completed_at: Optional[datetime] = None,
-    duration_ms: Optional[int] = None,
-    output_summary: Optional[str] = None,
-    error_message: Optional[str] = None,
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+    duration_ms: int | None = None,
+    output_summary: str | None = None,
+    error_message: str | None = None,
 ) -> AgentLog:
     now = utc_now()
     entry = AgentLog(
@@ -191,9 +192,9 @@ class OrchestratorAgent(BaseAgent):
         *,
         report_type: str,
         report_id: int,
-        user_id: Optional[int],
+        user_id: int | None,
         trigger_reason: str = "report_saved",
-    ) -> Tuple[Investigation, bool]:
+    ) -> tuple[Investigation, bool]:
         """Persist a queued investigation unless an identical active run already exists."""
         model_cls = LostItem if report_type == "lost" else FoundItem
         report = db.query(model_cls).filter(model_cls.id == report_id).first()
@@ -247,7 +248,7 @@ class OrchestratorAgent(BaseAgent):
         investigation_id: str,
         report_type: str,
         report: Any,
-    ) -> Tuple[Optional[VisionExtractionSchema], bool, Optional[ContextExtractionSchema], bool, List[str]]:
+    ) -> tuple[VisionExtractionSchema | None, bool, ContextExtractionSchema | None, bool, list[str]]:
         """Analyze report image + context via Gemini or reuse cached ReportAnalysis for identical version."""
         content_hash = _compute_report_hash(report_type, report)
         cached = (
@@ -260,7 +261,7 @@ class OrchestratorAgent(BaseAgent):
             .first()
         )
 
-        errors: List[str] = []
+        errors: list[str] = []
         if cached is None:
             cached = ReportAnalysis(
                 report_id=report.id,
@@ -275,7 +276,7 @@ class OrchestratorAgent(BaseAgent):
             db.commit()
             db.refresh(cached)
 
-        vision_obj: Optional[VisionExtractionSchema] = None
+        vision_obj: VisionExtractionSchema | None = None
         vision_failed = False
 
         if not report.image_path:
@@ -367,7 +368,7 @@ class OrchestratorAgent(BaseAgent):
                 )
             db.commit()
 
-        context_obj: Optional[ContextExtractionSchema] = None
+        context_obj: ContextExtractionSchema | None = None
         context_failed = False
         if cached.context_status == "completed" and cached.context_analysis:
             context_obj = ContextExtractionSchema.model_validate_json(cached.context_analysis)
@@ -439,7 +440,7 @@ class OrchestratorAgent(BaseAgent):
 
     def _select_candidates(
         self, db: Session, *, trigger_type: str, trigger_report: Any
-    ) -> List[Any]:
+    ) -> list[Any]:
         """Shortlist opposite-type active reports from SQLite."""
         opposite_cls = FoundItem if trigger_type == "lost" else LostItem
         rows = (
@@ -558,7 +559,7 @@ class OrchestratorAgent(BaseAgent):
                 )
                 return
 
-            all_errors: List[str] = []
+            all_errors: list[str] = []
             trig_vis, trig_vis_fail, trig_ctx, trig_ctx_fail, trig_errs = (
                 self._get_or_create_report_analysis(
                     db,

@@ -1,9 +1,10 @@
 """Authorized AI match retrieval endpoints."""
 
 import json
-from typing import List, Literal
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
@@ -16,7 +17,7 @@ from app.utils.security import get_current_user
 router = APIRouter(prefix="/matches", tags=["AI Matches"])
 
 
-def _parse_json_list(raw: str | None) -> List[str]:
+def _parse_json_list(raw: str | None) -> list[str]:
     if not raw:
         return []
     try:
@@ -26,18 +27,38 @@ def _parse_json_list(raw: str | None) -> List[str]:
         return []
 
 
-def _serialize_match(db: Session, match: Match) -> MatchResponse:
+def _batch_investigation_statuses(db: Session, matches: list[Match]) -> dict[str, str]:
+    """Fetch investigation statuses in one query to avoid N+1 lookups."""
+    inv_ids = {m.investigation_id for m in matches if m.investigation_id}
+    if not inv_ids:
+        return {}
+    rows = (
+        db.query(Investigation.investigation_id, Investigation.investigation_status)
+        .filter(Investigation.investigation_id.in_(inv_ids))
+        .all()
+    )
+    return {row[0]: row[1] for row in rows}
+
+
+def _serialize_match(
+    db: Session,
+    match: Match,
+    inv_status_map: dict[str, str] | None = None,
+) -> MatchResponse:
     lost = match.lost_item
     found = match.found_item
     inv_status = None
     if match.investigation_id:
-        inv = (
-            db.query(Investigation.investigation_status)
-            .filter(Investigation.investigation_id == match.investigation_id)
-            .first()
-        )
-        if inv:
-            inv_status = inv[0]
+        if inv_status_map is not None:
+            inv_status = inv_status_map.get(match.investigation_id)
+        else:
+            inv = (
+                db.query(Investigation.investigation_status)
+                .filter(Investigation.investigation_id == match.investigation_id)
+                .first()
+            )
+            if inv:
+                inv_status = inv[0]
 
     return MatchResponse(
         id=match.id,
@@ -96,18 +117,23 @@ def _user_can_view_match(user: User, match: Match) -> bool:
     return match.lost_item.user_id == user.id or match.found_item.user_id == user.id
 
 
-@router.get("", response_model=List[MatchResponse])
+@router.get("", response_model=list[MatchResponse])
 def list_matches(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Return potential matches involving the authenticated user's reports (or all for admin)."""
-    rows = db.query(Match).order_by(Match.overall_score.desc(), Match.created_at.desc()).all()
-    authorized = [m for m in rows if _user_can_view_match(current_user, m)]
-    return [_serialize_match(db, m) for m in authorized]
+    query = db.query(Match).options(joinedload(Match.lost_item), joinedload(Match.found_item))
+    if current_user.role != "admin":
+        query = query.join(Match.lost_item).join(Match.found_item).filter(
+            (LostItem.user_id == current_user.id) | (FoundItem.user_id == current_user.id)
+        )
+    rows = query.order_by(Match.overall_score.desc(), Match.created_at.desc()).all()
+    inv_status_map = _batch_investigation_statuses(db, rows)
+    return [_serialize_match(db, m, inv_status_map) for m in rows]
 
 
-@router.get("/report/{report_type}/{report_id}", response_model=List[MatchResponse])
+@router.get("/report/{report_type}/{report_id}", response_model=list[MatchResponse])
 def list_matches_for_report(
     report_type: Literal["lost", "found"],
     report_id: int,
@@ -131,11 +157,13 @@ def list_matches_for_report(
     col = Match.lost_item_id if report_type == "lost" else Match.found_item_id
     rows = (
         db.query(Match)
+        .options(joinedload(Match.lost_item), joinedload(Match.found_item))
         .filter(col == report_id)
         .order_by(Match.overall_score.desc())
         .all()
     )
-    return [_serialize_match(db, m) for m in rows]
+    inv_status_map = _batch_investigation_statuses(db, rows)
+    return [_serialize_match(db, m, inv_status_map) for m in rows]
 
 
 @router.get("/{match_id}", response_model=MatchResponse)
@@ -145,7 +173,12 @@ def get_match(
     db: Session = Depends(get_db),
 ):
     """Return detailed match evidence for an authorized participant or admin."""
-    match = db.query(Match).filter(Match.id == match_id).first()
+    match = (
+        db.query(Match)
+        .options(joinedload(Match.lost_item), joinedload(Match.found_item))
+        .filter(Match.id == match_id)
+        .first()
+    )
     if not match:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

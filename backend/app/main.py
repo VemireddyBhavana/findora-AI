@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -56,6 +57,27 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach defensive browser security headers to every HTTP response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(self), microphone=(), geolocation=(self)",
+    )
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    forwarded_proto = request.headers.get("X-Forwarded-Proto", "").lower()
+    if settings.COOKIE_SECURE or forwarded_proto == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+    return response
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_: Request, exc: Exception):
     """Return a safe error response without exposing sensitive details."""
@@ -107,7 +129,8 @@ if _serve_spa:
     def serve_spa_fallback(full_path: str):
         if full_path.startswith("api/") or full_path == "api":
             raise HTTPException(status_code=404, detail="API endpoint not found.")
-        candidate = (_static_root / full_path).resolve()
-        if str(candidate).startswith(str(_static_root.resolve())) and candidate.is_file():
+        static_resolved = _static_root.resolve()
+        candidate = (static_resolved / full_path).resolve()
+        if candidate.is_relative_to(static_resolved) and candidate.is_file():
             return FileResponse(candidate)
         return FileResponse(_static_root / "index.html")

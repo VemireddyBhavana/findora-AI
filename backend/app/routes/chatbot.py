@@ -1,8 +1,9 @@
 """Findora Detective grounded Gemini chatbot endpoint."""
 
 import json
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
@@ -21,7 +22,7 @@ CHATBOT_SYSTEM_INSTRUCTION = (
     "STRICT SECURITY & GROUNDING RULES:\n"
     "1. Never invent reports, matches, scores, or investigation statuses not present in <authorized_context>.\n"
     "2. If no matching report or match exists in <authorized_context>, state that clearly.\n"
-    "3. Never claim ownership is verified, never reveal confidential ownership details/answers, never approve claims, and never generate collection or QR codes (ownership verification & QR recovery are Phase 5).\n"
+    "3. Never claim ownership is verified, never reveal confidential ownership details/answers, never approve claims, and never generate collection or QR codes (those require formal Ownership Verification and human approval).\n"
     "4. Keep responses concise, factual, and helpful."
 )
 
@@ -47,15 +48,16 @@ def chat_with_detective(
         .limit(10)
         .all()
     )
-    my_lost_ids = {r.id for r in my_lost}
-    my_found_ids = {r.id for r in my_found}
-
-    all_matches = db.query(Match).order_by(Match.overall_score.desc()).limit(30).all()
-    my_matches = [
-        m
-        for m in all_matches
-        if m.lost_item_id in my_lost_ids or m.found_item_id in my_found_ids
-    ][:10]
+    my_matches = (
+        db.query(Match)
+        .options(joinedload(Match.lost_item), joinedload(Match.found_item))
+        .join(Match.lost_item)
+        .join(Match.found_item)
+        .filter((LostItem.user_id == current_user.id) | (FoundItem.user_id == current_user.id))
+        .order_by(Match.overall_score.desc(), Match.created_at.desc())
+        .limit(10)
+        .all()
+    )
 
     recent_invs = (
         db.query(Investigation)

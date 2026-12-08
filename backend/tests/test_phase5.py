@@ -4,8 +4,7 @@ import base64
 import io
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
-from typing import Tuple
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,7 +23,7 @@ from app.agents.verification_agent import (
 from app.config import settings
 from app.database import get_db, init_db
 from app.main import app as fastapi_app
-from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem
+from app.models.item import ConfidentialOwnershipDetail, LostItem
 from app.models.workflow import Match, OwnershipClaim, RecoveryToken, VerificationChallenge
 from app.routes import reports as reports_route
 from app.services.gemini_service import GeminiExecutionError, gemini_service
@@ -71,7 +70,7 @@ def phase5_env(tmp_path, monkeypatch):
 
 def _register_user(
     client: TestClient, email: str, full_name: str, password: str = "StrongPass123!"
-) -> Tuple[dict, dict]:
+) -> tuple[dict, dict]:
     res = client.post(
         "/api/auth/register",
         json={
@@ -93,7 +92,7 @@ def _seed_match(
     headers_found: dict,
     *,
     confidential_details: str = "Engraved initials R.K. inside the metal battery cap and gold lightning sticker on the bottom.",
-) -> Tuple[int, int, int]:
+) -> tuple[int, int, int]:
     """Create lost report, found report with confidential detail, and a Match row cleanly."""
     r_lost = client.post(
         "/api/reports/lost",
@@ -341,7 +340,7 @@ def test_challenge_limits_expiration_cross_user_and_gemini_failure(phase5_env, m
     with SessionLocal() as db:
         ch = db.query(VerificationChallenge).filter(VerificationChallenge.claim_id == claim_id).first()
         ch.attempt_count = 0
-        ch.expires_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+        ch.expires_at = datetime.now(UTC) - timedelta(minutes=2)
         db.query(OwnershipClaim).filter(OwnershipClaim.id == claim_id).update({"attempt_count": 0})
         db.commit()
 
@@ -461,6 +460,7 @@ def test_human_rejection_blocks_recovery_token(phase5_env):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.live_ai
 def test_real_gemini_phase5_verification_approval_and_qr_recovery_e2e(phase5_env, monkeypatch):
     """Real Gemini Phase 4+5 E2E: Match -> Claim -> Real Gemini Q&A (Wrong & Correct) -> Approval -> QR -> Recovery."""
     monkeypatch.setattr(reports_route, "AUTO_TRIGGER_INVESTIGATION", True)

@@ -2,8 +2,8 @@
 
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -67,13 +67,13 @@ _notif_agent = NotificationAgent()
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+def _as_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
 def _transition_claim(claim: OwnershipClaim, target_status: str) -> None:
@@ -95,10 +95,10 @@ def _log_claim_event(
     agent_name: str,
     action: str,
     log_status: str,
-    duration_ms: Optional[int] = None,
-    summary: Optional[str] = None,
-    error_message: Optional[str] = None,
-    started_at: Optional[datetime] = None,
+    duration_ms: int | None = None,
+    summary: str | None = None,
+    error_message: str | None = None,
+    started_at: datetime | None = None,
 ) -> None:
     now = _utc_now()
     st = started_at or now
@@ -124,12 +124,81 @@ def _get_inv_id(db: Session, claim: OwnershipClaim) -> str:
     return f"CLAIM-{claim.id}"
 
 
+def _serialize_claims_batch(
+    db: Session, claims: list[OwnershipClaim], viewer: User
+) -> list[ClaimResponse]:
+    """Serialize multiple claims using batch-loaded lookup tables to avoid N+1 queries."""
+    if not claims:
+        return []
+    lost_map = {
+        r.id: r
+        for r in db.query(LostItem)
+        .filter(LostItem.id.in_({c.lost_item_id for c in claims}))
+        .all()
+    }
+    found_map = {
+        r.id: r
+        for r in db.query(FoundItem)
+        .filter(FoundItem.id.in_({c.found_item_id for c in claims}))
+        .all()
+    }
+    match_map = {
+        r.id: r
+        for r in db.query(Match)
+        .filter(Match.id.in_({c.match_id for c in claims}))
+        .all()
+    }
+    user_map = {
+        r.id: r
+        for r in db.query(User)
+        .filter(User.id.in_({c.claimant_id for c in claims}))
+        .all()
+    }
+    challenge_map: dict[int, VerificationChallenge] = {}
+    if viewer.role == "admin" or any(
+        c.finder_id == viewer.id and c.claimant_id != viewer.id for c in claims
+    ):
+        for ch in (
+            db.query(VerificationChallenge)
+            .filter(VerificationChallenge.claim_id.in_({c.id for c in claims}))
+            .order_by(VerificationChallenge.id.desc())
+            .all()
+        ):
+            if ch.claim_id is not None and ch.claim_id not in challenge_map:
+                challenge_map[ch.claim_id] = ch
+
+    return [
+        _serialize_claim(
+            db,
+            c,
+            viewer,
+            lost=lost_map.get(c.lost_item_id),
+            found=found_map.get(c.found_item_id),
+            match=match_map.get(c.match_id),
+            claimant_user=user_map.get(c.claimant_id),
+            latest_challenge=challenge_map.get(c.id),
+            prefetched=True,
+        )
+        for c in claims
+    ]
+
+
 def _serialize_claim(
-    db: Session, claim: OwnershipClaim, viewer: User
+    db: Session,
+    claim: OwnershipClaim,
+    viewer: User,
+    *,
+    lost: LostItem | None = None,
+    found: FoundItem | None = None,
+    match: Match | None = None,
+    claimant_user: User | None = None,
+    latest_challenge: VerificationChallenge | None = None,
+    prefetched: bool = False,
 ) -> ClaimResponse:
-    lost = db.query(LostItem).filter(LostItem.id == claim.lost_item_id).first()
-    found = db.query(FoundItem).filter(FoundItem.id == claim.found_item_id).first()
-    match = db.query(Match).filter(Match.id == claim.match_id).first()
+    if not prefetched:
+        lost = db.query(LostItem).filter(LostItem.id == claim.lost_item_id).first()
+        found = db.query(FoundItem).filter(FoundItem.id == claim.found_item_id).first()
+        match = db.query(Match).filter(Match.id == claim.match_id).first()
 
     lost_summary = MatchReportSummary(
         id=lost.id if lost else claim.lost_item_id,
@@ -167,9 +236,10 @@ def _serialize_claim(
         and claim.claim_status in ("approved", "recovery_ready", "recovered")
     )
 
-    claimant_user = db.query(User).filter(User.id == claim.claimant_id).first()
-    conflicting: List[str] = []
-    submitted_attempts: Optional[List[Dict[str, Any]]] = None
+    if not prefetched:
+        claimant_user = db.query(User).filter(User.id == claim.claimant_id).first()
+    conflicting: list[str] = []
+    submitted_attempts: list[dict[str, Any]] | None = None
     if is_reviewer:
         if claim.conflicting_evidence_json:
             try:
@@ -177,10 +247,14 @@ def _serialize_claim(
             except Exception:
                 conflicting = []
         challenge = (
-            db.query(VerificationChallenge)
-            .filter(VerificationChallenge.claim_id == claim.id)
-            .order_by(VerificationChallenge.id.desc())
-            .first()
+            latest_challenge
+            if prefetched
+            else (
+                db.query(VerificationChallenge)
+                .filter(VerificationChallenge.claim_id == claim.id)
+                .order_by(VerificationChallenge.id.desc())
+                .first()
+            )
         )
         if challenge and challenge.submitted_answers_json:
             try:
@@ -331,12 +405,12 @@ def create_ownership_claim(
         db.add(claim)
         db.commit()
         db.refresh(claim)
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Duplicate active claim rejected.",
-        )
+        ) from exc
 
     inv_id = match.investigation_id or f"CLAIM-{claim.id}"
     _log_claim_event(
@@ -375,7 +449,7 @@ def create_ownership_claim(
 # NOTE: Register static routes (/me, /review) BEFORE dynamic /{claim_id} route.
 
 
-@router.get("/me", response_model=List[ClaimResponse])
+@router.get("/me", response_model=list[ClaimResponse])
 def list_my_claims(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -387,10 +461,10 @@ def list_my_claims(
         .order_by(OwnershipClaim.created_at.desc())
         .all()
     )
-    return [_serialize_claim(db, row, current_user) for row in rows]
+    return _serialize_claims_batch(db, rows, current_user)
 
 
-@router.get("/review", response_model=List[ClaimResponse])
+@router.get("/review", response_model=list[ClaimResponse])
 def list_claims_for_review(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -400,10 +474,10 @@ def list_claims_for_review(
     if current_user.role != "admin":
         q = q.filter(OwnershipClaim.finder_id == current_user.id)
     rows = q.order_by(OwnershipClaim.updated_at.desc()).all()
-    return [_serialize_claim(db, row, current_user) for row in rows]
+    return _serialize_claims_batch(db, rows, current_user)
 
 
-@router.get("", response_model=List[ClaimResponse])
+@router.get("", response_model=list[ClaimResponse])
 def list_accessible_claims(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -416,7 +490,7 @@ def list_accessible_claims(
             | (OwnershipClaim.finder_id == current_user.id)
         )
     rows = q.order_by(OwnershipClaim.updated_at.desc()).all()
-    return [_serialize_claim(db, row, current_user) for row in rows]
+    return _serialize_claims_batch(db, rows, current_user)
 
 
 @router.get("/{claim_id}", response_model=ClaimResponse)
@@ -612,7 +686,7 @@ def start_verification_challenge(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"AI Verification service is temporarily unavailable: {exc.message}",
-        )
+        ) from exc
 
     if not gen_result.sufficient_evidence or not gen_result.questions:
         _transition_claim(claim, "awaiting_review")
@@ -854,14 +928,14 @@ def submit_verification_answers(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Verification evaluation failed because Gemini is unavailable ({exc.message}). Your attempt was not consumed.",
-        )
+        ) from exc
 
     # Record attempt and append history (reviewer-visible only)
     new_attempts = used_attempts + 1
     ch.attempt_count = new_attempts
     claim.attempt_count = new_attempts
 
-    history: List[Dict[str, Any]] = []
+    history: list[dict[str, Any]] = []
     if ch.submitted_answers_json:
         try:
             history = json.loads(ch.submitted_answers_json)
@@ -972,7 +1046,7 @@ def submit_verification_answers(
 @router.post("/{claim_id}/request-review", response_model=ClaimResponse)
 def request_manual_review(
     claim_id: int,
-    payload: Optional[ClaimReviewRequest] = None,
+    payload: ClaimReviewRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1016,7 +1090,7 @@ def request_manual_review(
 @router.post("/{claim_id}/approve", response_model=ClaimResponse)
 def approve_claim(
     claim_id: int,
-    payload: Optional[ClaimApproveRequest] = None,
+    payload: ClaimApproveRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1062,12 +1136,12 @@ def approve_claim(
 
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Another claim already holds approval for this item.",
-        )
+        ) from exc
 
     inv_id = _get_inv_id(db, claim)
     _log_claim_event(

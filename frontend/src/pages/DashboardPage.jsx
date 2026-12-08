@@ -318,7 +318,14 @@ export default function DashboardPage() {
               description="Submit reports to trigger investigations and populate real match score bands."
             />
           ) : (
-            <div className="h-64 w-full">
+            <div className="h-64 w-full" role="img" aria-label="Match score and investigation distribution chart">
+              <p className="sr-only">
+                Match score and investigation distribution summary:{' '}
+                {(stats.match_score_distribution?.length
+                  ? stats.match_score_distribution.map((b) => `${b.bucket}: ${b.count}`)
+                  : stats.investigation_status_distribution.map((x) => `${x.status}: ${x.count}`)
+                ).join(', ')}
+              </p>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={
@@ -352,7 +359,13 @@ export default function DashboardPage() {
               description="Real agent run counts and durations appear after the first investigation."
             />
           ) : (
-            <div className="h-64 w-full">
+            <div className="h-64 w-full" role="img" aria-label="AI agent execution telemetry chart">
+              <p className="sr-only">
+                AI agent runs summary:{' '}
+                {stats.agent_execution_stats
+                  .map((a) => `${a.agent_name} completed ${a.completed_runs} failed ${a.failed_runs}`)
+                  .join(', ')}
+              </p>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stats.agent_execution_stats}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />

@@ -3,10 +3,8 @@
 import base64
 import hashlib
 import io
-import json
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional, Tuple
+from datetime import UTC, datetime, timedelta
 
 import qrcode
 from sqlalchemy.orm import Session
@@ -20,14 +18,14 @@ from app.models.workflow import AgentLog, Match, OwnershipClaim, RecoveryToken
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+def _as_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        return dt.replace(tzinfo=UTC)
     return dt
 
 
@@ -85,8 +83,8 @@ class RecoveryAgent(BaseAgent):
         investigation_id: str,
         action: str,
         status: str,
-        summary: Optional[str] = None,
-        error_message: Optional[str] = None,
+        summary: str | None = None,
+        error_message: str | None = None,
         commit: bool = False,
     ) -> None:
         now = utc_now()
@@ -111,7 +109,7 @@ class RecoveryAgent(BaseAgent):
         *,
         claim: OwnershipClaim,
         regenerate: bool = False,
-    ) -> Tuple[RecoveryToken, str, str]:
+    ) -> tuple[RecoveryToken, str, str]:
         """Issue or regenerate a hashed 256-bit recovery token and scannable QR code PNG.
 
         Returns (RecoveryToken row, raw_token, qr_image_data_url).
@@ -259,7 +257,7 @@ class RecoveryAgent(BaseAgent):
 
     def _validate_token_internal(
         self, db: Session, *, raw_token: str, scanner: User
-    ) -> Tuple[RecoveryToken, OwnershipClaim, LostItem, FoundItem, Match]:
+    ) -> tuple[RecoveryToken, OwnershipClaim, LostItem, FoundItem, Match]:
         if not raw_token or len(raw_token.strip()) < 16:
             raise RecoveryError("Invalid recovery token format.", status_code=400)
 
@@ -322,7 +320,7 @@ class RecoveryAgent(BaseAgent):
 
     def validate_for_preview(
         self, db: Session, *, raw_token: str, scanner: User
-    ) -> Dict[str, object]:
+    ) -> dict[str, object]:
         """Validate token and return safe handover preview details WITHOUT consuming token."""
         token_row, claim, lost_item, found_item, match_row = self._validate_token_internal(
             db, raw_token=raw_token, scanner=scanner
@@ -355,7 +353,7 @@ class RecoveryAgent(BaseAgent):
 
     def confirm_handover(
         self, db: Session, *, raw_token: str, custodian: User
-    ) -> Dict[str, object]:
+    ) -> dict[str, object]:
         """Atomically consume recovery token, recover items, close competing claims, and notify parties."""
         token_row, claim, lost_item, found_item, match_row = self._validate_token_internal(
             db, raw_token=raw_token, scanner=custodian

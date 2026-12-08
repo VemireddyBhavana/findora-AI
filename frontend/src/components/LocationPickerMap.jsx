@@ -102,8 +102,63 @@ export default function LocationPickerMap({
       </div>
 
       <p className="text-[11px] text-[#64748B]">
-        Click anywhere on the map to pin an approximate public area. Public listings round coordinates for privacy.
+        Click anywhere on the map or enter coordinates manually to pin an approximate public area. Public listings round coordinates for privacy.
       </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="map-lat-input" className="mb-1 block text-[11px] font-medium text-[#0F172A]">
+            Latitude (-90 to 90, optional)
+          </label>
+          <input
+            id="map-lat-input"
+            type="number"
+            step="0.0001"
+            min="-90"
+            max="90"
+            value={hasCoords ? latitude : ''}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (!val) {
+                onChange?.(null, null);
+              } else {
+                const parsed = Number(val);
+                if (!Number.isNaN(parsed) && parsed >= -90 && parsed <= 90) {
+                  onChange?.(Number(parsed.toFixed(6)), hasCoords ? Number(longitude) : DEFAULT_CENTER[1]);
+                }
+              }
+            }}
+            placeholder="e.g. 17.3850"
+            className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-500 focus:border-[#6D28D9] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label htmlFor="map-lon-input" className="mb-1 block text-[11px] font-medium text-[#0F172A]">
+            Longitude (-180 to 180, optional)
+          </label>
+          <input
+            id="map-lon-input"
+            type="number"
+            step="0.0001"
+            min="-180"
+            max="180"
+            value={hasCoords ? longitude : ''}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (!val) {
+                onChange?.(null, null);
+              } else {
+                const parsed = Number(val);
+                if (!Number.isNaN(parsed) && parsed >= -180 && parsed <= 180) {
+                  onChange?.(hasCoords ? Number(latitude) : DEFAULT_CENTER[0], Number(parsed.toFixed(6)));
+                }
+              }
+            }}
+            placeholder="e.g. 78.4867"
+            className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-500 focus:border-[#6D28D9] focus:outline-none"
+          />
+        </div>
+      </div>
 
       {geoError && <p className="text-xs text-amber-700">{geoError}</p>}
 

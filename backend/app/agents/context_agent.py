@@ -3,7 +3,7 @@
 import math
 import re
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+
 from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -28,12 +28,12 @@ class ContextExtractionSchema(BaseModel):
 
     item_type: str = "unknown"
     category: str = "unknown"
-    brand: Optional[str] = None
-    colour: Optional[str] = None
-    material: Optional[str] = None
+    brand: str | None = None
+    colour: str | None = None
+    material: str | None = None
     normalized_summary: str = ""
-    key_attributes: List[str] = Field(default_factory=list)
-    location_terms: List[str] = Field(default_factory=list)
+    key_attributes: list[str] = Field(default_factory=list)
+    location_terms: list[str] = Field(default_factory=list)
 
 
 class ContextSemanticComparisonSchema(BaseModel):
@@ -41,8 +41,8 @@ class ContextSemanticComparisonSchema(BaseModel):
 
     description_similarity: float = Field(..., ge=0.0, le=100.0)
     items_compatible: bool = True
-    matching_attributes: List[str] = Field(default_factory=list)
-    conflicting_attributes: List[str] = Field(default_factory=list)
+    matching_attributes: list[str] = Field(default_factory=list)
+    conflicting_attributes: list[str] = Field(default_factory=list)
     explanation: str = ""
 
 
@@ -50,16 +50,16 @@ class ContextComparisonResult(BaseModel):
     """Full spatio-temporal and semantic comparison output."""
 
     description_similarity: float = Field(..., ge=0.0, le=100.0)
-    location_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    time_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    location_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
+    time_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
     items_compatible: bool = True
-    matching_evidence: List[str] = Field(default_factory=list)
-    conflicting_evidence: List[str] = Field(default_factory=list)
-    missing_evidence: List[str] = Field(default_factory=list)
+    matching_evidence: list[str] = Field(default_factory=list)
+    conflicting_evidence: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
     explanation: str = ""
 
 
-def _tokenize_location(text: Optional[str]) -> set[str]:
+def _tokenize_location(text: str | None) -> set[str]:
     if not text:
         return set()
     tokens = re.findall(r"[a-z0-9]+", text.lower())
@@ -79,12 +79,12 @@ def haversine_distance_km(
 
 
 def compute_location_similarity(
-    lost_location: Optional[str],
-    found_location: Optional[str],
+    lost_location: str | None,
+    found_location: str | None,
     *,
-    lost_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
-    found_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
-) -> Tuple[Optional[float], List[str], List[str], List[str]]:
+    lost_coords: tuple[float | None, float | None] | None = None,
+    found_coords: tuple[float | None, float | None] | None = None,
+) -> tuple[float | None, list[str], list[str], list[str]]:
     """Deterministic text + optional Haversine geographic similarity (never invents coordinates)."""
     has_geo = (
         lost_coords is not None
@@ -95,9 +95,9 @@ def compute_location_similarity(
         and found_coords[1] is not None
     )
 
-    geo_score: Optional[float] = None
-    geo_match: List[str] = []
-    geo_conflict: List[str] = []
+    geo_score: float | None = None
+    geo_match: list[str] = []
+    geo_conflict: list[str] = []
     if has_geo:
         dist_km = haversine_distance_km(
             float(lost_coords[0]),
@@ -123,10 +123,10 @@ def compute_location_similarity(
         else:
             geo_conflict.append(f"Distant map coordinates ({dist_km:.2f} km apart)")
 
-    text_score: Optional[float] = None
-    text_match: List[str] = []
-    text_conflict: List[str] = []
-    text_missing: List[str] = []
+    text_score: float | None = None
+    text_match: list[str] = []
+    text_conflict: list[str] = []
+    text_missing: list[str] = []
 
     if not lost_location or not lost_location.strip() or not found_location or not found_location.strip():
         text_missing.append("Location text missing on one or both reports.")
@@ -167,7 +167,7 @@ def compute_location_similarity(
     return text_score, text_match, text_conflict, text_missing
 
 
-def _parse_date_time(date_str: Optional[str], time_str: Optional[str]) -> Tuple[Optional[datetime], bool]:
+def _parse_date_time(date_str: str | None, time_str: str | None) -> tuple[datetime | None, bool]:
     if not date_str or not date_str.strip():
         return None, False
     d_clean = date_str.strip()
@@ -185,11 +185,11 @@ def _parse_date_time(date_str: Optional[str], time_str: Optional[str]) -> Tuple[
 
 
 def compute_time_similarity(
-    date_lost: Optional[str],
-    time_lost: Optional[str],
-    date_found: Optional[str],
-    time_found: Optional[str],
-) -> Tuple[Optional[float], List[str], List[str], List[str]]:
+    date_lost: str | None,
+    time_lost: str | None,
+    date_found: str | None,
+    time_found: str | None,
+) -> tuple[float | None, list[str], list[str], list[str]]:
     """Deterministic temporal plausibility scoring between lost and found timestamps."""
     lost_dt, lost_has_time = _parse_date_time(date_lost, time_lost)
     found_dt, found_has_time = _parse_date_time(date_found, time_found)
@@ -254,8 +254,8 @@ class ContextAgent(BaseAgent):
     ]
 
     def extract_context_profile(
-        self, public_report: Dict[str, Optional[str]]
-    ) -> Tuple[ContextExtractionSchema, int]:
+        self, public_report: dict[str, str | None]
+    ) -> tuple[ContextExtractionSchema, int]:
         """Extract structured semantic attributes from public report fields."""
         safe_payload = {
             "item_name": public_report.get("item_name"),
@@ -283,13 +283,13 @@ class ContextAgent(BaseAgent):
     def compare_context(
         self,
         *,
-        lost_public: Dict[str, Optional[str]],
+        lost_public: dict[str, str | None],
         lost_context: ContextExtractionSchema,
-        found_public: Dict[str, Optional[str]],
+        found_public: dict[str, str | None],
         found_context: ContextExtractionSchema,
-        lost_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
-        found_coords: Optional[Tuple[Optional[float], Optional[float]]] = None,
-    ) -> Tuple[ContextComparisonResult, int]:
+        lost_coords: tuple[float | None, float | None] | None = None,
+        found_coords: tuple[float | None, float | None] | None = None,
+    ) -> tuple[ContextComparisonResult, int]:
         """Compare semantic descriptions (Gemini), location (+ optional Haversine), and timestamp."""
         loc_score, loc_match, loc_conflict, loc_missing = compute_location_similarity(
             lost_public.get("location"),

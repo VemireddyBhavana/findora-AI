@@ -1,8 +1,10 @@
-"""Security utilities: Argon2 password hashing, JWT creation/validation, and RBAC dependencies."""
+"""Security utilities: Argon2 password hashing, JWT creation/validation, rate limiting, and RBAC dependencies."""
 
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -17,6 +19,51 @@ from app.models.user import User
 password_hasher = PasswordHash((Argon2Hasher(),))
 CSRF_COOKIE_NAME = "findora_csrf_token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory sliding-window rate limiter keyed by client scope."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def reset(self) -> None:
+        """Clear all recorded rate-limit buckets (used in deterministic tests)."""
+        with self._lock:
+            self._hits.clear()
+
+    def check(self, key: str, max_attempts: int, window_seconds: int) -> None:
+        """Raise HTTP 429 with Retry-After if the bucket exceeds max_attempts within window."""
+        if max_attempts <= 0 or window_seconds <= 0:
+            return
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            bucket = self._hits[key]
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= max_attempts:
+                retry_after = max(1, int(window_seconds - (now - bucket[0])) + 1)
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many authentication attempts. Please try again shortly.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            bucket.append(now)
+
+
+auth_rate_limiter = SlidingWindowRateLimiter()
+
+
+def get_client_ip(request: Request) -> str:
+    """Extract client IP safely, respecting X-Forwarded-For behind Cloud Run / Railway proxies."""
+    forwarded = request.headers.get("X-Forwarded-For", "").strip()
+    if forwarded:
+        first_hop = forwarded.split(",")[0].strip()
+        if first_hop:
+            return first_hop
+    return request.client.host if request.client and request.client.host else "unknown"
 
 
 def hash_password(password: str) -> str:
@@ -34,7 +81,7 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 def create_access_token(user_id: int, role: str) -> str:
     """Generate a signed JWT access token with expiration."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expire = now + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
     payload = {
         "sub": str(user_id),
@@ -70,7 +117,7 @@ def generate_csrf_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _extract_token_from_request(request: Request) -> tuple[Optional[str], bool]:
+def _extract_token_from_request(request: Request) -> tuple[str | None, bool]:
     """Extract JWT from Authorization Bearer header or HttpOnly cookie.
 
     Returns (token, used_cookie).

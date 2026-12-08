@@ -64,15 +64,16 @@ export default function Navbar({
           </div>
         </div>
 
-        <form onSubmit={handleSearch} className="hidden max-w-sm flex-1 md:block">
+        <form onSubmit={handleSearch} role="search" aria-label="Workspace item search" className="hidden max-w-sm flex-1 md:block">
           <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
             <input
               type="search"
+              aria-label="Search lost or found items"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search lost or found items..."
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2 pr-3.5 pl-10 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#6D28D9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#8B5CF6]/20"
+              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2 pr-3.5 pl-10 text-xs text-[#0F172A] placeholder:text-slate-500 focus:border-[#6D28D9] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#8B5CF6]/20"
             />
           </div>
         </form>

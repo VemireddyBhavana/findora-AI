@@ -1,6 +1,6 @@
 """Live multi-agent status endpoint derived from actual agent execution logs."""
 
-from typing import List
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -33,7 +33,7 @@ AGENT_CLASSES = [
 ]
 
 
-@router.get("/status", response_model=List[AgentStatusItem])
+@router.get("/status", response_model=list[AgentStatusItem])
 def get_agents_status(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -83,7 +83,7 @@ def get_agents_status(
         for log in claim_logs:
             logs_by_agent[log.agent_name] = log
 
-    result: List[AgentStatusItem] = []
+    result: list[AgentStatusItem] = []
     for agent_id, cls, display_name in AGENT_CLASSES:
         instance = cls()
         if not instance.implemented:

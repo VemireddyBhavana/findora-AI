@@ -1,7 +1,8 @@
 """Pydantic schemas for Phase 4 investigations, matches, agent status, report analysis, and AI Detective."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -14,10 +15,10 @@ class AgentLogResponse(BaseModel):
     action: str
     status: str
     started_at: datetime
-    completed_at: Optional[datetime] = None
-    duration_ms: Optional[int] = None
-    output_summary: Optional[str] = None
-    error_message: Optional[str] = None
+    completed_at: datetime | None = None
+    duration_ms: int | None = None
+    output_summary: str | None = None
+    error_message: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -29,13 +30,13 @@ class InvestigationResponse(BaseModel):
     investigation_id: str
     trigger_report_id: int
     trigger_report_type: str
-    trigger_report_name: Optional[str] = None
+    trigger_report_name: str | None = None
     investigation_status: str
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
     candidate_count: int
     match_count: int
-    error_summary: Optional[str] = None
+    error_summary: str | None = None
     created_at: datetime
 
 
@@ -51,7 +52,7 @@ class MatchReportSummary(BaseModel):
     location: str
     event_date: str
     event_time: str
-    image_url: Optional[str] = None
+    image_url: str | None = None
     status: str
 
 
@@ -63,21 +64,21 @@ class MatchResponse(BaseModel):
     found_item_id: int
     lost_item: MatchReportSummary
     found_item: MatchReportSummary
-    image_similarity: Optional[float] = None
-    description_similarity: Optional[float] = None
-    location_similarity: Optional[float] = None
-    time_similarity: Optional[float] = None
+    image_similarity: float | None = None
+    description_similarity: float | None = None
+    location_similarity: float | None = None
+    time_similarity: float | None = None
     overall_score: float
-    available_evidence: List[str] = Field(default_factory=list)
-    missing_evidence: List[str] = Field(default_factory=list)
-    matching_evidence: List[str] = Field(default_factory=list)
-    conflicting_evidence: List[str] = Field(default_factory=list)
+    available_evidence: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    matching_evidence: list[str] = Field(default_factory=list)
+    conflicting_evidence: list[str] = Field(default_factory=list)
     explanation: str
     match_classification: str
-    analysis_model: Optional[str] = None
-    scoring_version: Optional[str] = None
-    investigation_id: Optional[str] = None
-    investigation_status: Optional[str] = None
+    analysis_model: str | None = None
+    scoring_version: str | None = None
+    investigation_id: str | None = None
+    investigation_status: str | None = None
     status: str
     created_at: datetime
     updated_at: datetime
@@ -93,9 +94,9 @@ class AgentStatusItem(BaseModel):
     status: str
     responsibility: str
     latest_action: str
-    duration_ms: Optional[int] = None
-    output_summary: Optional[str] = None
-    last_updated: Optional[datetime] = None
+    duration_ms: int | None = None
+    output_summary: str | None = None
+    last_updated: datetime | None = None
 
 
 class ReportAnalysisResponse(BaseModel):
@@ -106,11 +107,11 @@ class ReportAnalysisResponse(BaseModel):
     image_status: str
     context_status: str
     analysis_status: str
-    model_name: Optional[str] = None
-    image_analysis: Optional[Dict[str, Any]] = None
-    context_analysis: Optional[Dict[str, Any]] = None
-    error_message: Optional[str] = None
-    updated_at: Optional[datetime] = None
+    model_name: str | None = None
+    image_analysis: dict[str, Any] | None = None
+    context_analysis: dict[str, Any] | None = None
+    error_message: str | None = None
+    updated_at: datetime | None = None
 
 
 class ChatHistoryTurn(BaseModel):
@@ -120,7 +121,7 @@ class ChatHistoryTurn(BaseModel):
 
 class AiChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=1500)
-    history: List[ChatHistoryTurn] = Field(default_factory=list, max_length=10)
+    history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=10)
 
 
 class AiChatResponse(BaseModel):
@@ -145,11 +146,11 @@ class ClaimRejectRequest(BaseModel):
 
 
 class ClaimApproveRequest(BaseModel):
-    notes: Optional[str] = Field(default=None, max_length=500)
+    notes: str | None = Field(default=None, max_length=500)
 
 
 class ClaimReviewRequest(BaseModel):
-    notes: Optional[str] = Field(default=None, max_length=500)
+    notes: str | None = Field(default=None, max_length=500)
 
 
 class PublicQuestionItem(BaseModel):
@@ -166,22 +167,22 @@ class VerificationAnswerInput(BaseModel):
 
 
 class VerificationSubmitRequest(BaseModel):
-    answers: List[VerificationAnswerInput] = Field(..., min_length=1, max_length=5)
+    answers: list[VerificationAnswerInput] = Field(..., min_length=1, max_length=5)
 
 
 class VerificationChallengePublicResponse(BaseModel):
     challenge_id: str
     claim_id: int
     match_id: int
-    questions: List[PublicQuestionItem] = Field(default_factory=list)
+    questions: list[PublicQuestionItem] = Field(default_factory=list)
     attempt_count: int
     max_attempts: int
     remaining_attempts: int
     verification_status: str
     claim_status: str
-    verification_score: Optional[float] = None
-    verification_summary: Optional[str] = None
-    expires_at: Optional[datetime] = None
+    verification_score: float | None = None
+    verification_summary: str | None = None
+    expires_at: datetime | None = None
     created_at: datetime
 
 
@@ -190,12 +191,12 @@ class VerificationSubmitResponse(BaseModel):
     challenge_id: str
     claim_status: str
     verification_status: str
-    verification_score: Optional[float] = None
+    verification_score: float | None = None
     verification_summary: str
     attempt_count: int
     max_attempts: int
     remaining_attempts: int
-    expires_at: Optional[datetime] = None
+    expires_at: datetime | None = None
 
 
 class ClaimResponse(BaseModel):
@@ -208,27 +209,27 @@ class ClaimResponse(BaseModel):
     finder_id: int
     claim_status: str
     verification_status: str
-    verification_score: Optional[float] = None
-    verification_summary: Optional[str] = None
+    verification_score: float | None = None
+    verification_summary: str | None = None
     attempt_count: int
     max_attempts: int
-    reviewed_by: Optional[int] = None
-    reviewed_at: Optional[datetime] = None
-    rejection_reason: Optional[str] = None
-    review_notes: Optional[str] = None
+    reviewed_by: int | None = None
+    reviewed_at: datetime | None = None
+    rejection_reason: str | None = None
+    review_notes: str | None = None
     created_at: datetime
     updated_at: datetime
-    recovered_at: Optional[datetime] = None
+    recovered_at: datetime | None = None
     lost_item: MatchReportSummary
     found_item: MatchReportSummary
-    match_score: Optional[float] = None
-    investigation_id: Optional[str] = None
+    match_score: float | None = None
+    investigation_id: str | None = None
     # Reviewer-only enriched fields (never populated with confidential answers for claimants)
-    claimant_name: Optional[str] = None
-    claimant_email: Optional[str] = None
-    conflicting_evidence: List[str] = Field(default_factory=list)
-    submitted_attempts: Optional[List[Dict[str, Any]]] = None
-    storage_location: Optional[str] = None
+    claimant_name: str | None = None
+    claimant_email: str | None = None
+    conflicting_evidence: list[str] = Field(default_factory=list)
+    submitted_attempts: list[dict[str, Any]] | None = None
+    storage_location: str | None = None
 
 
 class RecoveryTokenIssueResponse(BaseModel):
@@ -246,12 +247,12 @@ class RecoveryStatusResponse(BaseModel):
     claim_id: int
     claim_status: str
     has_active_token: bool
-    token_prefix: Optional[str] = None
-    expires_at: Optional[datetime] = None
-    used_at: Optional[datetime] = None
-    revoked_at: Optional[datetime] = None
-    recovered_at: Optional[datetime] = None
-    storage_location: Optional[str] = None
+    token_prefix: str | None = None
+    expires_at: datetime | None = None
+    used_at: datetime | None = None
+    revoked_at: datetime | None = None
+    recovered_at: datetime | None = None
+    storage_location: str | None = None
 
 
 class RecoveryTokenActionRequest(BaseModel):

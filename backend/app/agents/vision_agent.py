@@ -1,6 +1,6 @@
 """Vision Agent — analyzes uploaded item images using Gemini multimodal understanding."""
 
-from typing import List, Optional, Tuple
+
 from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -25,33 +25,33 @@ VISION_SYSTEM_INSTRUCTION = (
 class VisionExtractionSchema(BaseModel):
     """Structured visual attributes extracted from a single item image."""
 
-    item_type: Optional[str] = None
-    category: Optional[str] = None
-    primary_colour: Optional[str] = None
-    secondary_colours: List[str] = Field(default_factory=list)
-    visible_brand: Optional[str] = None
-    visible_model: Optional[str] = None
-    material: Optional[str] = None
-    shape: Optional[str] = None
-    pattern: Optional[str] = None
-    visible_markings: List[str] = Field(default_factory=list)
-    accessories: List[str] = Field(default_factory=list)
-    distinguishing_characteristics: List[str] = Field(default_factory=list)
+    item_type: str | None = None
+    category: str | None = None
+    primary_colour: str | None = None
+    secondary_colours: list[str] = Field(default_factory=list)
+    visible_brand: str | None = None
+    visible_model: str | None = None
+    material: str | None = None
+    shape: str | None = None
+    pattern: str | None = None
+    visible_markings: list[str] = Field(default_factory=list)
+    accessories: list[str] = Field(default_factory=list)
+    distinguishing_characteristics: list[str] = Field(default_factory=list)
     image_quality: str = "unknown"
-    analysis_limitations: List[str] = Field(default_factory=list)
+    analysis_limitations: list[str] = Field(default_factory=list)
 
 
 class VisionComparisonSchema(BaseModel):
     """Structured multimodal comparison between two item images."""
 
     visual_similarity_score: float = Field(..., ge=0.0, le=100.0)
-    matching_visual_attributes: List[str] = Field(default_factory=list)
-    conflicting_visual_attributes: List[str] = Field(default_factory=list)
+    matching_visual_attributes: list[str] = Field(default_factory=list)
+    conflicting_visual_attributes: list[str] = Field(default_factory=list)
     uncertainty: str = ""
     explanation: str = ""
 
 
-def _read_image_bytes(image_filename: Optional[str]) -> Optional[Tuple[bytes, str]]:
+def _read_image_bytes(image_filename: str | None) -> tuple[bytes, str] | None:
     """Safely load validated image bytes and MIME type from backend/uploads."""
     if not image_filename:
         return None
@@ -78,8 +78,8 @@ class VisionAgent(BaseAgent):
     ]
 
     def extract_visual_attributes(
-        self, image_filename: Optional[str]
-    ) -> Tuple[Optional[VisionExtractionSchema], int, str]:
+        self, image_filename: str | None
+    ) -> tuple[VisionExtractionSchema | None, int, str]:
         """Extract structured visual attributes from a single stored image.
 
         Returns (schema_or_none, duration_ms, status_label).
@@ -105,11 +105,11 @@ class VisionAgent(BaseAgent):
     def compare_visual_evidence(
         self,
         *,
-        lost_image_filename: Optional[str],
-        lost_vision: Optional[VisionExtractionSchema],
-        found_image_filename: Optional[str],
-        found_vision: Optional[VisionExtractionSchema],
-    ) -> Tuple[Optional[VisionComparisonSchema], int, str]:
+        lost_image_filename: str | None,
+        lost_vision: VisionExtractionSchema | None,
+        found_image_filename: str | None,
+        found_vision: VisionExtractionSchema | None,
+    ) -> tuple[VisionComparisonSchema | None, int, str]:
         """Compare lost and found photographs via Gemini multimodal comparison.
 
         Returns (comparison_or_none, duration_ms, status_label).

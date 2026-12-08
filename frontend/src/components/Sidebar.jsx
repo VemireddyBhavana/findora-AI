@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Activity,
@@ -93,11 +93,11 @@ function SidebarContent({ collapsed, onToggleCollapse, onCloseMobile }) {
         )}
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav aria-label="Primary workspace navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {SIDEBAR_SECTIONS.map((section) => (
           <div key={section.title}>
             {!collapsed && (
-              <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-slate-400">
+              <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-slate-600">
                 {section.title}
               </p>
             )}
@@ -137,9 +137,19 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
 }) {
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onCloseMobile?.();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [mobileOpen, onCloseMobile]);
+
   return (
     <>
       <aside
+        aria-label="Sidebar navigation"
         className={`hidden shrink-0 transition-all duration-200 lg:block ${
           collapsed ? 'w-20' : 'w-64'
         }`}
@@ -153,8 +163,10 @@ export default function Sidebar({
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <button
+            type="button"
+            aria-label="Close navigation menu backdrop"
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={onCloseMobile}
           />

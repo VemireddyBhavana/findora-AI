@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
 export default function Input({
@@ -13,9 +13,13 @@ export default function Input({
   ...props
 }) {
   const [showPassword, setShowPassword] = useState(false);
+  const autoId = useId();
   const isPassword = type === 'password';
   const inputType = isPassword ? (showPassword ? 'text' : 'password') : type;
-  const inputId = id || props.name;
+  const inputId = id || props.name || autoId;
+  const errorId = `${inputId}-error`;
+  const helperId = `${inputId}-helper`;
+  const describedBy = error ? errorId : helperText ? helperId : undefined;
 
   return (
     <div className={className}>
@@ -25,17 +29,20 @@ export default function Input({
           className="mb-1.5 block text-sm font-medium text-[#0F172A]"
         >
           {label}
-          {required && <span className="ml-1 text-[#EF4444]">*</span>}
+          {required && <span className="ml-1 text-[#EF4444]" aria-hidden="true">*</span>}
         </label>
       )}
       <div className="relative">
         {Icon && (
-          <Icon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+          <Icon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
         )}
         <input
           id={inputId}
           type={inputType}
-          className={`w-full rounded-xl border bg-white py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 ${
+          required={required}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={describedBy}
+          className={`w-full rounded-xl border bg-white py-2.5 text-sm text-[#0F172A] placeholder:text-slate-500 transition-colors focus:outline-none focus:ring-2 ${
             Icon ? 'pl-10' : 'pl-3.5'
           } ${isPassword ? 'pr-10' : 'pr-3.5'} ${
             error
@@ -55,9 +62,15 @@ export default function Input({
           </button>
         )}
       </div>
-      {error && <p className="mt-1.5 text-xs font-medium text-[#EF4444]">{error}</p>}
+      {error && (
+        <p id={errorId} role="alert" className="mt-1.5 text-xs font-medium text-[#B91C1C]">
+          {error}
+        </p>
+      )}
       {!error && helperText && (
-        <p className="mt-1.5 text-xs text-[#64748B]">{helperText}</p>
+        <p id={helperId} className="mt-1.5 text-xs text-[#64748B]">
+          {helperText}
+        </p>
       )}
     </div>
   );

@@ -56,7 +56,7 @@ def _issue_for_claim(
             db, claim=claim, regenerate=regenerate
         )
     except RecoveryError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
@@ -188,7 +188,7 @@ def validate_recovery_token(
             db, raw_token=payload.token, scanner=current_user
         )
     except RecoveryError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return RecoveryValidateResponse(**details)
 
 
@@ -204,5 +204,5 @@ def confirm_recovery_handover(
             db, raw_token=payload.token, custodian=current_user
         )
     except RecoveryError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return RecoveryConfirmResponse(**outcome)

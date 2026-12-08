@@ -12,7 +12,7 @@ import app.models  # noqa: F401
 from app.config import settings
 from app.database import get_db, init_db
 from app.main import app as fastapi_app
-from app.models.workflow import Investigation, Match, OwnershipClaim
+from app.models.workflow import Investigation, Match
 from app.routes import reports as reports_route
 
 
@@ -116,6 +116,7 @@ def test_csv_formula_injection_neutralization_and_secure_cookie_flag(phase7_env,
     assert trigger_row[2].startswith("'=")
 
 
+@pytest.mark.live_ai
 def test_real_gemini_prompt_injection_cannot_bypass_verification_or_chatbot(phase7_env):
     """Ensure prompt-injection instructions in claimant answers and chatbot queries cannot approve or leak secrets."""
     client, SessionLocal = phase7_env

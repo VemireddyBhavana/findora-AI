@@ -2,7 +2,7 @@
 
 import csv
 import io
-from typing import List
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -43,7 +43,7 @@ def _get_authorized_investigation(
     return inv, (report.item_name if report else f"{inv.trigger_report_type.upper()}-{inv.trigger_report_id}")
 
 
-@router.get("", response_model=List[InvestigationResponse])
+@router.get("", response_model=list[InvestigationResponse])
 def list_investigations(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -74,7 +74,7 @@ def list_investigations(
         r.id: r.item_name for r in db.query(FoundItem.id, FoundItem.item_name).all()
     }
 
-    results: List[InvestigationResponse] = []
+    results: list[InvestigationResponse] = []
     for inv in rows:
         name = (
             lost_names.get(inv.trigger_report_id)
@@ -124,7 +124,7 @@ def get_investigation(
     )
 
 
-@router.get("/{investigation_id}/logs", response_model=List[AgentLogResponse])
+@router.get("/{investigation_id}/logs", response_model=list[AgentLogResponse])
 def get_investigation_logs(
     investigation_id: str,
     current_user: User = Depends(get_current_user),

@@ -1,6 +1,6 @@
 """Matching Agent — computes evidence-based weighted similarity and grounded explanations."""
 
-from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -22,18 +22,18 @@ class MatchEvaluationResult(BaseModel):
 
     lost_item_id: int
     found_item_id: int
-    image_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    description_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    location_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
-    time_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    image_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
+    description_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
+    location_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
+    time_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
     overall_score: float = Field(..., ge=0.0, le=100.0)
-    available_evidence: List[str] = Field(default_factory=list)
-    missing_evidence: List[str] = Field(default_factory=list)
-    matching_evidence: List[str] = Field(default_factory=list)
-    conflicting_evidence: List[str] = Field(default_factory=list)
+    available_evidence: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    matching_evidence: list[str] = Field(default_factory=list)
+    conflicting_evidence: list[str] = Field(default_factory=list)
     explanation: str
     match_classification: str
-    analysis_model: Optional[str] = None
+    analysis_model: str | None = None
     scoring_version: str = SCORING_VERSION
 
 
@@ -64,25 +64,25 @@ class MatchingAgent(BaseAgent):
         *,
         lost_item_id: int,
         found_item_id: int,
-        vision_cmp: Optional[VisionComparisonSchema],
+        vision_cmp: VisionComparisonSchema | None,
         vision_failed: bool,
-        context_cmp: Optional[ContextComparisonResult],
+        context_cmp: ContextComparisonResult | None,
         context_failed: bool,
-        analysis_model: Optional[str],
+        analysis_model: str | None,
     ) -> MatchEvaluationResult:
         """Calculate weighted similarity score, classification, and grounded explanation."""
-        available_evidence: List[str] = []
-        missing_evidence: List[str] = []
-        matching_evidence: List[str] = []
-        conflicting_evidence: List[str] = []
+        available_evidence: list[str] = []
+        missing_evidence: list[str] = []
+        matching_evidence: list[str] = []
+        conflicting_evidence: list[str] = []
 
         weighted_sum = 0.0
         active_weight_total = 0.0
 
-        img_score: Optional[float] = None
-        desc_score: Optional[float] = None
-        loc_score: Optional[float] = None
-        time_score: Optional[float] = None
+        img_score: float | None = None
+        desc_score: float | None = None
+        loc_score: float | None = None
+        time_score: float | None = None
 
         # 1. Visual evidence (distinguish missing image from failed analysis)
         if vision_failed:
@@ -134,10 +134,7 @@ class MatchingAgent(BaseAgent):
             conflicting_evidence.extend(context_cmp.conflicting_evidence)
             missing_evidence.extend(context_cmp.missing_evidence)
 
-        if active_weight_total <= 0.0:
-            overall_score = 0.0
-        else:
-            overall_score = round(weighted_sum / active_weight_total, 2)
+        overall_score = 0.0 if active_weight_total <= 0.0 else round(weighted_sum / active_weight_total, 2)
 
         # Guard against misleading high confidence when item types contradict
         incompatible_types = bool(context_cmp and not context_cmp.items_compatible)
@@ -154,7 +151,7 @@ class MatchingAgent(BaseAgent):
         classification = classify_score(overall_score)
 
         # Grounded explanation constructed strictly from verified evidence lists
-        parts: List[str] = [
+        parts: list[str] = [
             f"{classification} ({overall_score:.1f}% across {', '.join(available_evidence) or 'no available'} evidence)."
         ]
         if context_cmp and context_cmp.explanation:
@@ -166,7 +163,7 @@ class MatchingAgent(BaseAgent):
         parts.append("Similarity scores are heuristic estimates and require ownership verification.")
 
         # Deduplicate evidence strings preserving order
-        def _dedupe(items: List[str]) -> List[str]:
+        def _dedupe(items: list[str]) -> list[str]:
             seen = set()
             out = []
             for entry in items:

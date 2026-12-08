@@ -1,29 +1,38 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, ToastProvider, useAuth } from './context';
 import LoadingSpinner from './components/LoadingSpinner';
 import ErrorState from './components/ErrorState';
 import AppLayout from './layouts/AppLayout';
-import LandingPage from './pages/LandingPage';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import DashboardPage from './pages/DashboardPage';
-import ReportLostPage from './pages/ReportLostPage';
-import ReportFoundPage from './pages/ReportFoundPage';
-import ExploreItemsPage from './pages/ExploreItemsPage';
-import AiMatchesPage from './pages/AiMatchesPage';
-import AiInvestigationPage from './pages/AiInvestigationPage';
-import OwnershipVerificationPage from './pages/OwnershipVerificationPage';
-import ClaimsPage from './pages/ClaimsPage';
-import RecoveryPage from './pages/RecoveryPage';
-import LocationMapPage from './pages/LocationMapPage';
-import AiDetectivePage from './pages/AiDetectivePage';
-import MyReportsPage from './pages/MyReportsPage';
-import NotificationsPage from './pages/NotificationsPage';
-import AdminDashboardPage from './pages/AdminDashboardPage';
-import SettingsPage from './pages/SettingsPage';
-import HelpPage from './pages/HelpPage';
-import ProfilePage from './pages/ProfilePage';
+
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const ReportLostPage = lazy(() => import('./pages/ReportLostPage'));
+const ReportFoundPage = lazy(() => import('./pages/ReportFoundPage'));
+const ExploreItemsPage = lazy(() => import('./pages/ExploreItemsPage'));
+const AiMatchesPage = lazy(() => import('./pages/AiMatchesPage'));
+const AiInvestigationPage = lazy(() => import('./pages/AiInvestigationPage'));
+const OwnershipVerificationPage = lazy(() => import('./pages/OwnershipVerificationPage'));
+const ClaimsPage = lazy(() => import('./pages/ClaimsPage'));
+const RecoveryPage = lazy(() => import('./pages/RecoveryPage'));
+const LocationMapPage = lazy(() => import('./pages/LocationMapPage'));
+const AiDetectivePage = lazy(() => import('./pages/AiDetectivePage'));
+const MyReportsPage = lazy(() => import('./pages/MyReportsPage'));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const HelpPage = lazy(() => import('./pages/HelpPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <LoadingSpinner label="Loading page..." />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -63,51 +72,53 @@ export default function App() {
     <ToastProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            {/* Public Routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+          <Suspense fallback={<PageFallback />}>
+            <Routes>
+              {/* Public Routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
 
-            {/* Protected Workspace Routes */}
-            <Route
-              path="/app"
-              element={
-                <ProtectedRoute>
-                  <AppLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<Navigate to="overview" replace />} />
-              <Route path="overview" element={<DashboardPage />} />
-              <Route path="report-lost" element={<ReportLostPage />} />
-              <Route path="report-found" element={<ReportFoundPage />} />
-              <Route path="explore" element={<ExploreItemsPage />} />
-              <Route path="map" element={<LocationMapPage />} />
-              <Route path="matches" element={<AiMatchesPage />} />
-              <Route path="investigation" element={<AiInvestigationPage />} />
-              <Route path="verification" element={<OwnershipVerificationPage />} />
-              <Route path="claims" element={<ClaimsPage />} />
-              <Route path="recovery" element={<RecoveryPage />} />
-              <Route path="detective" element={<AiDetectivePage />} />
-              <Route path="my-reports" element={<MyReportsPage />} />
-              <Route path="notifications" element={<NotificationsPage />} />
+              {/* Protected Workspace Routes */}
               <Route
-                path="admin"
+                path="/app"
                 element={
-                  <AdminRoute>
-                    <AdminDashboardPage />
-                  </AdminRoute>
+                  <ProtectedRoute>
+                    <AppLayout />
+                  </ProtectedRoute>
                 }
-              />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="help" element={<HelpPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+              >
+                <Route index element={<Navigate to="overview" replace />} />
+                <Route path="overview" element={<DashboardPage />} />
+                <Route path="report-lost" element={<ReportLostPage />} />
+                <Route path="report-found" element={<ReportFoundPage />} />
+                <Route path="explore" element={<ExploreItemsPage />} />
+                <Route path="map" element={<LocationMapPage />} />
+                <Route path="matches" element={<AiMatchesPage />} />
+                <Route path="investigation" element={<AiInvestigationPage />} />
+                <Route path="verification" element={<OwnershipVerificationPage />} />
+                <Route path="claims" element={<ClaimsPage />} />
+                <Route path="recovery" element={<RecoveryPage />} />
+                <Route path="detective" element={<AiDetectivePage />} />
+                <Route path="my-reports" element={<MyReportsPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route
+                  path="admin"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage />
+                    </AdminRoute>
+                  }
+                />
+                <Route path="settings" element={<SettingsPage />} />
+                <Route path="help" element={<HelpPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
 
-            {/* Fallback */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              {/* Fallback */}
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ToastProvider>

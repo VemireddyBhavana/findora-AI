@@ -1,6 +1,7 @@
 """Matches, Investigations, ReportAnalysis, Verification, Notifications, Recovery Tokens, and Agent Logs models."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy import (
     Boolean,
     Column,
@@ -19,7 +20,7 @@ from app.database import Base
 
 def utc_now() -> datetime:
     """Return timezone-aware UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Investigation(Base):

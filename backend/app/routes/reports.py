@@ -2,7 +2,7 @@
 
 import json
 import math
-from typing import Literal, Optional
+from typing import Literal
 
 from fastapi import (
     APIRouter,
@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.orchestrator import orchestrator_agent
@@ -86,12 +86,38 @@ def _count_found_matches(db: Session, found_id: int) -> int:
     return db.query(Match).filter(Match.found_item_id == found_id).count()
 
 
-def _approx_coord(val: Optional[float]) -> Optional[float]:
+def _batch_lost_match_counts(db: Session, lost_ids: list[int]) -> dict[int, int]:
+    """Fetch match counts for multiple lost items in one GROUP BY query."""
+    if not lost_ids:
+        return {}
+    rows = (
+        db.query(Match.lost_item_id, func.count(Match.id))
+        .filter(Match.lost_item_id.in_(lost_ids))
+        .group_by(Match.lost_item_id)
+        .all()
+    )
+    return {row[0]: int(row[1]) for row in rows}
+
+
+def _batch_found_match_counts(db: Session, found_ids: list[int]) -> dict[int, int]:
+    """Fetch match counts for multiple found items in one GROUP BY query."""
+    if not found_ids:
+        return {}
+    rows = (
+        db.query(Match.found_item_id, func.count(Match.id))
+        .filter(Match.found_item_id.in_(found_ids))
+        .group_by(Match.found_item_id)
+        .all()
+    )
+    return {row[0]: int(row[1]) for row in rows}
+
+
+def _approx_coord(val: float | None) -> float | None:
     """Round coordinates to ~110m (3 decimals) on public responses for location privacy."""
     return round(val, 3) if val is not None else None
 
 
-def _validate_coords(lat: Optional[float], lon: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+def _validate_coords(lat: float | None, lon: float | None) -> tuple[float | None, float | None]:
     if lat is None and lon is None:
         return None, None
     if lat is None or lon is None:
@@ -229,7 +255,10 @@ def serve_uploaded_image(filename: str):
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Image not found.",
         )
-    return FileResponse(path=safe_path)
+    return FileResponse(
+        path=safe_path,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 # ---------------- LOST ITEM ENDPOINTS ----------------
@@ -246,21 +275,21 @@ async def create_lost_report(
     category: str = Form(..., min_length=2, max_length=60),
     description: str = Form(..., min_length=10),
     colour: str = Form(..., min_length=1, max_length=60),
-    brand: Optional[str] = Form(default=None, max_length=80),
+    brand: str | None = Form(default=None, max_length=80),
     last_seen_location: str = Form(..., min_length=2, max_length=200),
-    latitude: Optional[float] = Form(default=None),
-    longitude: Optional[float] = Form(default=None),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
     date_lost: str = Form(..., min_length=4, max_length=20),
     time_lost: str = Form(..., min_length=3, max_length=20),
-    distinguishing_features: Optional[str] = Form(default=None),
+    distinguishing_features: str | None = Form(default=None),
     contact_preference: str = Form(..., min_length=2, max_length=80),
-    image: Optional[UploadFile] = File(default=None),
+    image: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Create a lost item report (image is optional)."""
     clean_lat, clean_lon = _validate_coords(latitude, longitude)
-    saved_filename: Optional[str] = None
+    saved_filename: str | None = None
     if image is not None and image.filename:
         saved_filename = await validate_and_save_image(image)
 
@@ -307,11 +336,11 @@ async def create_lost_report(
 
 @router.get("/reports/lost")
 def list_lost_reports(
-    q: Optional[str] = Query(default=None, max_length=120),
-    category: Optional[str] = Query(default=None, max_length=60),
-    colour: Optional[str] = Query(default=None, max_length=60),
-    location: Optional[str] = Query(default=None, max_length=200),
-    report_status: Optional[str] = Query(default=None, alias="status", max_length=40),
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=60),
+    colour: str | None = Query(default=None, max_length=60),
+    location: str | None = Query(default=None, max_length=200),
+    report_status: str | None = Query(default=None, alias="status", max_length=40),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=50),
     db: Session = Depends(get_db),
@@ -342,7 +371,8 @@ def list_lost_reports(
         .limit(page_size)
         .all()
     )
-    items = [_serialize_lost_public(row, _count_lost_matches(db, row.id)) for row in rows]
+    lost_counts = _batch_lost_match_counts(db, [row.id for row in rows])
+    items = [_serialize_lost_public(row, lost_counts.get(row.id, 0)) for row in rows]
     return {
         "items": items,
         "total": total,
@@ -438,20 +468,20 @@ async def create_found_report(
     category: str = Form(..., min_length=2, max_length=60),
     description: str = Form(..., min_length=10),
     found_location: str = Form(..., min_length=2, max_length=200),
-    latitude: Optional[float] = Form(default=None),
-    longitude: Optional[float] = Form(default=None),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
     date_found: str = Form(..., min_length=4, max_length=20),
     time_found: str = Form(..., min_length=3, max_length=20),
     item_condition: str = Form(..., min_length=2, max_length=60),
     storage_location: str = Form(..., min_length=2, max_length=200),
     confidential_details: str = Form(..., min_length=8),
-    image: Optional[UploadFile] = File(default=None),
+    image: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Create a found item report with isolated confidential ownership details."""
     clean_lat, clean_lon = _validate_coords(latitude, longitude)
-    saved_filename: Optional[str] = None
+    saved_filename: str | None = None
     if image is not None and image.filename:
         saved_filename = await validate_and_save_image(image)
 
@@ -499,11 +529,11 @@ async def create_found_report(
 
 @router.get("/reports/found")
 def list_found_reports(
-    q: Optional[str] = Query(default=None, max_length=120),
-    category: Optional[str] = Query(default=None, max_length=60),
-    colour: Optional[str] = Query(default=None, max_length=60),
-    location: Optional[str] = Query(default=None, max_length=200),
-    report_status: Optional[str] = Query(default=None, alias="status", max_length=40),
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=60),
+    colour: str | None = Query(default=None, max_length=60),
+    location: str | None = Query(default=None, max_length=200),
+    report_status: str | None = Query(default=None, alias="status", max_length=40),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=50),
     db: Session = Depends(get_db),
@@ -534,7 +564,8 @@ def list_found_reports(
         .limit(page_size)
         .all()
     )
-    items = [_serialize_found_public(row, _count_found_matches(db, row.id)) for row in rows]
+    found_counts = _batch_found_match_counts(db, [row.id for row in rows])
+    items = [_serialize_found_public(row, found_counts.get(row.id, 0)) for row in rows]
     return {
         "items": items,
         "total": total,
@@ -637,12 +668,14 @@ def get_my_reports(
         .order_by(FoundItem.created_at.desc())
         .all()
     )
+    lost_counts = _batch_lost_match_counts(db, [r.id for r in lost_rows])
+    found_counts = _batch_found_match_counts(db, [r.id for r in found_rows])
     return MyReportsResponse(
         lost_reports=[
-            _serialize_lost_owner(r, _count_lost_matches(db, r.id)) for r in lost_rows
+            _serialize_lost_owner(r, lost_counts.get(r.id, 0)) for r in lost_rows
         ],
         found_reports=[
-            _serialize_found_owner(r, _count_found_matches(db, r.id)) for r in found_rows
+            _serialize_found_owner(r, found_counts.get(r.id, 0)) for r in found_rows
         ],
     )
 
@@ -650,13 +683,13 @@ def get_my_reports(
 @router.get("/reports", response_model=PaginatedReportsResponse)
 def explore_reports(
     item_type: Literal["all", "lost", "found"] = Query(default="all"),
-    q: Optional[str] = Query(default=None, max_length=120),
-    category: Optional[str] = Query(default=None, max_length=60),
-    colour: Optional[str] = Query(default=None, max_length=60),
-    location: Optional[str] = Query(default=None, max_length=200),
-    date_from: Optional[str] = Query(default=None, max_length=20),
-    date_to: Optional[str] = Query(default=None, max_length=20),
-    report_status: Optional[str] = Query(default=None, alias="status", max_length=40),
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=60),
+    colour: str | None = Query(default=None, max_length=60),
+    location: str | None = Query(default=None, max_length=200),
+    date_from: str | None = Query(default=None, max_length=20),
+    date_to: str | None = Query(default=None, max_length=20),
+    report_status: str | None = Query(default=None, alias="status", max_length=40),
     sort: Literal["newest", "oldest"] = Query(default="newest"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=12, ge=1, le=50),
@@ -689,8 +722,10 @@ def explore_reports(
             lq = lq.filter(LostItem.date_lost <= date_to.strip())
         if report_status and report_status.strip():
             lq = lq.filter(LostItem.status == report_status.strip())
-        for row in lq.all():
-            combined.append(_lost_to_combined(row, _count_lost_matches(db, row.id)))
+        lost_rows = lq.all()
+        lost_counts = _batch_lost_match_counts(db, [row.id for row in lost_rows])
+        for row in lost_rows:
+            combined.append(_lost_to_combined(row, lost_counts.get(row.id, 0)))
 
     if item_type in ("all", "found"):
         fq = db.query(FoundItem)
@@ -716,8 +751,10 @@ def explore_reports(
             fq = fq.filter(FoundItem.date_found <= date_to.strip())
         if report_status and report_status.strip():
             fq = fq.filter(FoundItem.status == report_status.strip())
-        for row in fq.all():
-            combined.append(_found_to_combined(row, _count_found_matches(db, row.id)))
+        found_rows = fq.all()
+        found_counts = _batch_found_match_counts(db, [row.id for row in found_rows])
+        for row in found_rows:
+            combined.append(_found_to_combined(row, found_counts.get(row.id, 0)))
 
     reverse = sort == "newest"
     combined.sort(key=lambda item: item.created_at, reverse=reverse)
