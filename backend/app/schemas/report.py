@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
+from app.schemas.ai import AgentLogResponse
+
 
 class LostItemPublicResponse(BaseModel):
     """Public-safe schema for a lost item report (excludes private contact info)."""
@@ -150,9 +152,13 @@ class DashboardStatsResponse(BaseModel):
     total_found_reports: int
     total_ai_matches: int
     total_recovered_items: int
+    active_investigations: int = 0
+    completed_investigations: int = 0
+    failed_investigations: int = 0
     category_distribution: List[CategoryCountItem]
     activity_over_time: List[ActivityTrendItem]
     recent_reports: List[CombinedReportItem]
+    recent_ai_activity: List[AgentLogResponse] = Field(default_factory=list)
 
 
 class NotificationResponse(BaseModel):

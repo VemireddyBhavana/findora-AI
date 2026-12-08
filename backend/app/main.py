@@ -5,16 +5,30 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agents.orchestrator import mark_interrupted_investigations
 from app.config import settings
-from app.database import init_db
-from app.routes import admin, auth, dashboard, health, notifications, reports
+from app.database import SessionLocal, init_db
+from app.routes import (
+    admin,
+    agents,
+    auth,
+    chatbot,
+    dashboard,
+    health,
+    investigations,
+    matches,
+    notifications,
+    reports,
+)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize required database tables and local storage directories."""
+    """Initialize database tables, upload storage, and recover interrupted investigations."""
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     init_db()
+    with SessionLocal() as db:
+        mark_interrupted_investigations(db)
     yield
 
 
@@ -61,3 +75,7 @@ app.include_router(reports.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(notifications.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(investigations.router, prefix="/api")
+app.include_router(matches.router, prefix="/api")
+app.include_router(agents.router, prefix="/api")
+app.include_router(chatbot.router, prefix="/api")

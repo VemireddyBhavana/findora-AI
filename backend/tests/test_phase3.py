@@ -19,6 +19,7 @@ from app.main import app as fastapi_app
 from app.models.item import ConfidentialOwnershipDetail
 from app.models.user import User
 from app.models.workflow import Match, Notification
+from app.routes import reports as reports_route
 
 
 @pytest.fixture()
@@ -50,6 +51,7 @@ def isolated_env(tmp_path, monkeypatch):
             db.close()
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(test_upload_dir))
+    monkeypatch.setattr(reports_route, "AUTO_TRIGGER_INVESTIGATION", False)
     fastapi_app.dependency_overrides[get_db] = override_get_db
 
     with TestClient(fastapi_app) as client:

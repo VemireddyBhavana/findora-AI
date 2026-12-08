@@ -31,6 +31,17 @@ class Settings:
     AUTH_COOKIE_NAME: str = "findora_access_token"
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
 
+    # Phase 4 AI & Investigation Settings
+    GEMINI_TIMEOUT_SECONDS: int = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "30") or "30")
+    GEMINI_MAX_RETRIES: int = int(os.getenv("GEMINI_MAX_RETRIES", "2") or "2")
+    GEMINI_MAX_CONCURRENCY: int = int(os.getenv("GEMINI_MAX_CONCURRENCY", "3") or "3")
+    MAX_INVESTIGATION_CANDIDATES: int = int(
+        os.getenv("MAX_INVESTIGATION_CANDIDATES", "8") or "8"
+    )
+    QUALIFYING_MATCH_THRESHOLD: float = float(
+        os.getenv("QUALIFYING_MATCH_THRESHOLD", "60.0") or "60.0"
+    )
+
     @property
     def upload_path(self) -> Path:
         """Resolve the local upload directory path relative to backend root."""

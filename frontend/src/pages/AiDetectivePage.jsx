@@ -5,21 +5,25 @@ import Card from '../components/Card';
 import Button from '../components/Button';
 import StatusIndicator from '../components/StatusIndicator';
 import { SUGGESTED_CHAT_PROMPTS } from '../utils';
+import { chatbotService } from '../services/chatbotService';
+import { extractApiError } from '../services/api';
 
 export default function AiDetectivePage() {
   const { aiStatus } = useOutletContext();
   const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState([
     {
       id: 'sys-init',
-      role: 'system',
-      text: 'Findora Detective UI is ready. Live Gemini assistant responses require Phase 3 chatbot backend integration (`POST /api/chatbot/ask`) and a configured GEMINI_API_KEY.',
+      role: 'assistant',
+      text: 'Hello! I am Findora Detective. Ask me about your reported items, investigation status, potential matches, or how Findora AI works.',
+      meta: 'Grounded in your authorized SQLite records',
     },
   ]);
 
-  const sendPrompt = (promptText) => {
+  const sendPrompt = async (promptText) => {
     const trimmed = promptText.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
 
     const userMsg = {
       id: `user-${Date.now()}`,
@@ -27,26 +31,49 @@ export default function AiDetectivePage() {
       text: trimmed,
     };
 
-    // Never fabricate fake Gemini responses in Phase 2.
-    const pendingNotice = {
-      id: `pending-${Date.now() + 1}`,
-      role: 'error',
-      text: 'Chatbot backend endpoint (`POST /api/chatbot/ask`) is pending Phase 3 implementation. No simulated AI response was generated.',
-    };
+    const historyPayload = messages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text }));
 
-    setMessages((prev) => [...prev, userMsg, pendingNotice]);
+    setMessages((prev) => [...prev, userMsg]);
     setInput('');
+    setSending(true);
+
+    try {
+      const res = await chatbotService.sendMessage(trimmed, historyPayload);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-${Date.now()}`,
+          role: 'assistant',
+          text: res.reply,
+          meta: `${res.model} • ${res.duration_ms} ms • Grounded in ${res.grounded_reports} report(s), ${res.grounded_matches} match(es)`,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'error',
+          text: extractApiError(err, 'AI Detective failed to reach Gemini.'),
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Card
         title="Findora Detective"
-        subtitle="Conversational lost & found assistant powered by Google Gemini (Phase 3)"
+        subtitle="Real Google Gemini assistant grounded strictly in your authorized SQLite records"
         action={
           <StatusIndicator
             status={aiStatus?.operational ? 'connected' : 'pending'}
-            label={aiStatus?.operational ? 'Gemini Ready' : 'Chatbot Backend Pending'}
+            label={aiStatus?.operational ? 'Gemini Operational' : 'Gemini Unavailable'}
           />
         }
       >
@@ -60,8 +87,9 @@ export default function AiDetectivePage() {
               <button
                 key={prompt}
                 type="button"
+                disabled={sending}
                 onClick={() => sendPrompt(prompt)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition hover:border-[#6D28D9] hover:bg-violet-50 hover:text-[#6D28D9]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F172A] transition hover:border-[#6D28D9] hover:bg-violet-50 hover:text-[#6D28D9] disabled:opacity-60"
               >
                 <Sparkles className="h-3 w-3 text-[#6D28D9]" />
                 {prompt}
@@ -87,7 +115,7 @@ export default function AiDetectivePage() {
                     isUser
                       ? 'bg-[#6D28D9] text-white'
                       : isError
-                        ? 'bg-amber-100 text-amber-700'
+                        ? 'bg-red-100 text-[#EF4444]'
                         : 'bg-indigo-100 text-[#4F46E5]'
                   }`}
                 >
@@ -105,15 +133,25 @@ export default function AiDetectivePage() {
                     isUser
                       ? 'bg-[#6D28D9] text-white'
                       : isError
-                        ? 'border border-amber-200 bg-amber-50 text-amber-900'
+                        ? 'border border-red-200 bg-red-50 text-[#EF4444]'
                         : 'border border-[#E2E8F0] bg-white text-[#0F172A]'
                   }`}
                 >
-                  {msg.text}
+                  <p className="whitespace-pre-wrap">{msg.text}</p>
+                  {msg.meta && (
+                    <p className="mt-1.5 text-[10px] text-[#64748B]">{msg.meta}</p>
+                  )}
                 </div>
               </div>
             );
           })}
+
+          {sending && (
+            <div className="flex items-center gap-2 text-xs text-[#64748B]">
+              <Bot className="h-4 w-4 animate-pulse text-[#4F46E5]" />
+              <span>Consulting Gemini &amp; authorized report records...</span>
+            </div>
+          )}
         </div>
 
         {/* Input Form */}
@@ -127,11 +165,12 @@ export default function AiDetectivePage() {
           <input
             type="text"
             value={input}
+            disabled={sending}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Findora Detective about reporting, matching, or claim status..."
+            placeholder="Ask Findora Detective about your reports, matches, or investigation status..."
             className="flex-1 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#6D28D9] focus:outline-none focus:ring-2 focus:ring-[#8B5CF6]/20"
           />
-          <Button type="submit" variant="primary" icon={Send}>
+          <Button type="submit" variant="primary" icon={Send} loading={sending}>
             Send
           </Button>
         </form>

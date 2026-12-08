@@ -129,7 +129,13 @@ export default function NotificationsPage() {
                 timestamp: new Date(notification.created_at).toLocaleString(),
               }}
               onMarkRead={markRead}
-              onAction={() => navigate('/app/overview')}
+              onAction={() =>
+                navigate(
+                  notification.notification_type === 'match'
+                    ? '/app/matches'
+                    : '/app/overview'
+                )
+              }
             />
           ))}
         </div>

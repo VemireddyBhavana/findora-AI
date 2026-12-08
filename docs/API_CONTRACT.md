@@ -1,8 +1,8 @@
-# Findora AI — Planned REST API Contracts (Phase 3+)
+# Findora AI — REST API Contracts (Phase 4 Active + Phase 5 Planned)
 
-This document defines the REST API contracts expected by the Phase 2 frontend services (`frontend/src/services/`).
+This document defines the REST API contracts used by the frontend services (`frontend/src/services/`).
 
-> **Status:** System, Authentication, Reports CRUD, Combined Search, Dashboard Stats, Notifications, and Admin Stats endpoints are active in Phase 3. AI Matching, Verification, Recovery QR, and Chatbot endpoints are scheduled for Phase 4/5.
+> **Status:** System, Authentication, Reports CRUD + AI Image Analysis, Combined Search, Dashboard Stats, Notifications, Admin Stats, Autonomous Investigations (`/api/investigations/*`), Explainable AI Matching (`/api/matches/*`), Multi-Agent Monitoring (`/api/agents/status`), and Grounded AI Detective Chat (`/api/ai/chat`) are active in Phase 4. Ownership Verification and Recovery QR endpoints remain scheduled for Phase 5.
 
 ---
 
@@ -36,27 +36,32 @@ This document defines the REST API contracts expected by the Phase 2 frontend se
   - **Security:** `confidential_details` must never be returned in public `GET /api/reports` responses.
 - `GET /api/reports` — Public listings with query filters (`item_type, q, category, location, date_from, date_to, status, sort, page, page_size`).
 - `GET /api/reports/me` — Current user's lost and found reports (`GET /api/reports/lost` and `GET /api/reports/found` also available).
-- `PATCH /api/reports/lost/{report_id}` / `PATCH /api/reports/found/{report_id}` — Update owned report.
+- `PATCH /api/reports/lost/{report_id}` / `PATCH /api/reports/found/{report_id}` — Update owned report (triggers updated autonomous investigation).
 - `DELETE /api/reports/lost/{report_id}` / `DELETE /api/reports/found/{report_id}` — Delete owned report.
+- `GET /api/reports/{report_type}/{report_id}/analysis` — Returns cached Gemini `VisionAgent` / `ContextAgent` structured analysis (`visual_attributes`, `context_profile`, `model_name`, `analyzed_at`) when available.
 
 ---
 
-## 4. AI Matching (`matchService.js`)
+## 4. Autonomous Investigations & AI Matching (`investigationService.js`, `matchService.js`)
 
-- `GET /api/matches` — Candidate matches for the current user or case.
+- `GET /api/investigations` — Lists owned investigations (or all for admin).
+- `GET /api/investigations/{investigation_id}` — Detailed investigation state (`queued`, `running`, `completed`, `completed_with_warnings`, `failed`, `interrupted`), counts, summary, and agent logs.
+- `GET /api/investigations/{investigation_id}/logs` — Chronological `AgentLog` timeline for the investigation.
+- `POST /api/investigations/retry/{investigation_id}` — Re-queues an investigation for the owner or admin.
+- `GET /api/matches` — Candidate matches authorized for the current user (or all for admin).
+- `GET /api/matches/report/{report_type}/{report_id}` — Candidate matches for a specific owned report.
 - `GET /api/matches/{match_id}` — Detailed side-by-side comparison and weighted breakdown:
-  - `image_similarity` (40% default weight; redistributed server-side when image is absent)
+  - `image_similarity` (40% default weight; proportionally redistributed server-side when image or structured evidence is absent)
   - `description_similarity` (30%)
   - `location_similarity` (20%)
   - `timestamp_similarity` (10%)
-  - `overall_score` + `explanation` (never treated as proof of ownership).
+  - `overall_score`, `match_classification`, `available_evidence`, `missing_evidence`, `matching_evidence`, `conflicting_evidence`, `explanation`, `analysis_model`, `scoring_version` (never treated as proof of ownership).
 
 ---
 
 ## 5. Multi-Agent Monitoring (`agentService.js`)
 
-- `GET /api/agents/status` — Current live status (`Idle`, `Running`, `Completed`, `Waiting`, `Failed`), duration, latest action, and summary for all 7 agents.
-- `GET /api/agents/logs/{case_id}` — Chronological execution timeline for a specific investigation.
+- `GET /api/agents/status` — Current status derived from actual persisted execution logs (`Waiting`, `Running`, `Completed`, `Failed`, or `pending_implementation` for Phase 5 Agents 6 & 7), duration, latest action, and summary for all 7 agents.
 
 ---
 
@@ -85,4 +90,4 @@ This document defines the REST API contracts expected by the Phase 2 frontend se
 
 ## 9. AI Detective Chatbot (`chatbotService.js`)
 
-- `POST /api/chatbot/ask` — Body: `{ message, history }`. Uses Gemini API server-side to guide users and look up authorized report statuses.
+- `POST /api/ai/chat` — Body: `{ message, history }`. Uses Gemini API server-side strictly grounded in the authenticated user's authorized database records (reports, matches, investigations, notifications). Never exposes confidential details or secrets.

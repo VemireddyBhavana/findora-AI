@@ -28,13 +28,14 @@ class BaseAgent(ABC):
 
     name: str = "BaseAgent"
     role: str = "Undefined agent role"
+    implemented: bool = False
     responsibilities: List[str] = []
 
     @abstractmethod
     async def run(self, agent_input: AgentInput) -> AgentOutput:
         """Execute the agent's task on the provided input payload."""
         raise NotImplementedError(
-            f"{self.name}.run is not implemented in Phase 1 (foundation only)."
+            f"{self.name}.run is not implemented yet."
         )
 
     def describe(self) -> Dict[str, Any]:
@@ -43,5 +44,5 @@ class BaseAgent(ABC):
             "name": self.name,
             "role": self.role,
             "responsibilities": self.responsibilities,
-            "implemented": False,
+            "implemented": self.implemented,
         }

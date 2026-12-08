@@ -1,22 +1,205 @@
-"""Matching Agent — evaluates and ranks potential lost-and-found candidate pairs."""
+"""Matching Agent — computes evidence-based weighted similarity and grounded explanations."""
+
+from typing import List, Optional
+from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
+from app.agents.context_agent import ContextComparisonResult
+from app.agents.vision_agent import VisionComparisonSchema
+
+SCORING_VERSION = "v1.0"
+
+DEFAULT_WEIGHTS = {
+    "image": 40.0,
+    "description": 30.0,
+    "location": 20.0,
+    "time": 10.0,
+}
+
+
+class MatchEvaluationResult(BaseModel):
+    """Structured output of MatchingAgent."""
+
+    lost_item_id: int
+    found_item_id: int
+    image_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    description_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    location_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    time_similarity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    overall_score: float = Field(..., ge=0.0, le=100.0)
+    available_evidence: List[str] = Field(default_factory=list)
+    missing_evidence: List[str] = Field(default_factory=list)
+    matching_evidence: List[str] = Field(default_factory=list)
+    conflicting_evidence: List[str] = Field(default_factory=list)
+    explanation: str
+    match_classification: str
+    analysis_model: Optional[str] = None
+    scoring_version: str = SCORING_VERSION
+
+
+def classify_score(score: float) -> str:
+    """Classify overall similarity using transparent MVP heuristic thresholds."""
+    if score >= 85.0:
+        return "Strong potential match"
+    if score >= 65.0:
+        return "Possible match requiring review"
+    return "Low similarity"
 
 
 class MatchingAgent(BaseAgent):
-    """Compares lost and found reports across visual, semantic, spatial, and temporal axes."""
+    """Evaluates lost-and-found pairs using proportional weight redistribution and conflict guards."""
 
     name = "MatchingAgent"
     role = "Explainable Cross-Item Matcher"
+    implemented = True
     responsibilities = [
-        "Filter candidate items by category compatibility and chronological order.",
-        "Compare visual features, semantic descriptions, and location proximity.",
-        "Produce explainable match scores with transparent reasoning breakdowns.",
-        "Flag high-potential matches for VerificationAgent without auto-approving ownership.",
+        "Combine visual (40%), description (30%), location (20%), and time (10%) scores.",
+        "Redistribute weights proportionally when optional evidence (such as lost images) is absent.",
+        "Prevent failed AI analysis from inflating scores as missing evidence.",
+        "Enforce contradiction caps when item types conflict and generate grounded explanations.",
     ]
 
+    def evaluate_pair(
+        self,
+        *,
+        lost_item_id: int,
+        found_item_id: int,
+        vision_cmp: Optional[VisionComparisonSchema],
+        vision_failed: bool,
+        context_cmp: Optional[ContextComparisonResult],
+        context_failed: bool,
+        analysis_model: Optional[str],
+    ) -> MatchEvaluationResult:
+        """Calculate weighted similarity score, classification, and grounded explanation."""
+        available_evidence: List[str] = []
+        missing_evidence: List[str] = []
+        matching_evidence: List[str] = []
+        conflicting_evidence: List[str] = []
+
+        weighted_sum = 0.0
+        active_weight_total = 0.0
+
+        img_score: Optional[float] = None
+        desc_score: Optional[float] = None
+        loc_score: Optional[float] = None
+        time_score: Optional[float] = None
+
+        # 1. Visual evidence (distinguish missing image from failed analysis)
+        if vision_failed:
+            active_weight_total += DEFAULT_WEIGHTS["image"]
+            conflicting_evidence.append(
+                "Visual comparison could not complete due to an AI analysis failure."
+            )
+        elif vision_cmp is not None:
+            img_score = round(max(0.0, min(100.0, float(vision_cmp.visual_similarity_score))), 2)
+            weighted_sum += img_score * DEFAULT_WEIGHTS["image"]
+            active_weight_total += DEFAULT_WEIGHTS["image"]
+            available_evidence.append("image")
+            matching_evidence.extend(vision_cmp.matching_visual_attributes)
+            conflicting_evidence.extend(vision_cmp.conflicting_visual_attributes)
+        else:
+            missing_evidence.append(
+                "Image similarity unavailable because one or both reports lack an image; weight redistributed across remaining evidence."
+            )
+
+        # 2. Contextual evidence (description, location, time)
+        if context_failed or context_cmp is None:
+            active_weight_total += (
+                DEFAULT_WEIGHTS["description"]
+                + DEFAULT_WEIGHTS["location"]
+                + DEFAULT_WEIGHTS["time"]
+            )
+            conflicting_evidence.append(
+                "Contextual description comparison failed during AI execution."
+            )
+        else:
+            desc_score = round(max(0.0, min(100.0, float(context_cmp.description_similarity))), 2)
+            weighted_sum += desc_score * DEFAULT_WEIGHTS["description"]
+            active_weight_total += DEFAULT_WEIGHTS["description"]
+            available_evidence.append("description")
+
+            if context_cmp.location_similarity is not None:
+                loc_score = round(max(0.0, min(100.0, float(context_cmp.location_similarity))), 2)
+                weighted_sum += loc_score * DEFAULT_WEIGHTS["location"]
+                active_weight_total += DEFAULT_WEIGHTS["location"]
+                available_evidence.append("location")
+
+            if context_cmp.time_similarity is not None:
+                time_score = round(max(0.0, min(100.0, float(context_cmp.time_similarity))), 2)
+                weighted_sum += time_score * DEFAULT_WEIGHTS["time"]
+                active_weight_total += DEFAULT_WEIGHTS["time"]
+                available_evidence.append("time")
+
+            matching_evidence.extend(context_cmp.matching_evidence)
+            conflicting_evidence.extend(context_cmp.conflicting_evidence)
+            missing_evidence.extend(context_cmp.missing_evidence)
+
+        if active_weight_total <= 0.0:
+            overall_score = 0.0
+        else:
+            overall_score = round(weighted_sum / active_weight_total, 2)
+
+        # Guard against misleading high confidence when item types contradict
+        incompatible_types = bool(context_cmp and not context_cmp.items_compatible)
+        low_visual_type_match = img_score is not None and img_score < 30.0
+        if incompatible_types or (desc_score is not None and desc_score < 30.0 and low_visual_type_match):
+            overall_score = min(overall_score, 40.0)
+            if "Conflicting item type or core description." not in conflicting_evidence:
+                conflicting_evidence.append("Conflicting item type or core description.")
+
+        # Require sufficient evidence before awarding Strong potential match
+        if len(available_evidence) < 2 and overall_score >= 85.0:
+            overall_score = 84.0
+
+        classification = classify_score(overall_score)
+
+        # Grounded explanation constructed strictly from verified evidence lists
+        parts: List[str] = [
+            f"{classification} ({overall_score:.1f}% across {', '.join(available_evidence) or 'no available'} evidence)."
+        ]
+        if context_cmp and context_cmp.explanation:
+            parts.append(context_cmp.explanation)
+        if vision_cmp and vision_cmp.explanation:
+            parts.append(vision_cmp.explanation)
+        if missing_evidence:
+            parts.append(f"Limitations: {' '.join(missing_evidence)}")
+        parts.append("Similarity scores are heuristic estimates and require ownership verification.")
+
+        # Deduplicate evidence strings preserving order
+        def _dedupe(items: List[str]) -> List[str]:
+            seen = set()
+            out = []
+            for entry in items:
+                clean = (entry or "").strip()
+                if clean and clean not in seen:
+                    seen.add(clean)
+                    out.append(clean)
+            return out
+
+        return MatchEvaluationResult(
+            lost_item_id=lost_item_id,
+            found_item_id=found_item_id,
+            image_similarity=img_score,
+            description_similarity=desc_score,
+            location_similarity=loc_score,
+            time_similarity=time_score,
+            overall_score=overall_score,
+            available_evidence=available_evidence,
+            missing_evidence=_dedupe(missing_evidence),
+            matching_evidence=_dedupe(matching_evidence),
+            conflicting_evidence=_dedupe(conflicting_evidence),
+            explanation=" ".join(parts),
+            match_classification=classification,
+            analysis_model=analysis_model,
+            scoring_version=SCORING_VERSION,
+        )
+
     async def run(self, agent_input: AgentInput) -> AgentOutput:
-        """Rank potential lost-and-found matches with explanations (Phase 2/3)."""
-        raise NotImplementedError(
-            "MatchingAgent execution will be implemented in Phase 2/3."
+        """Evaluate a candidate pair from structured AgentInput."""
+        result = self.evaluate_pair(**agent_input.payload)
+        return AgentOutput(
+            agent_name=self.name,
+            status="completed",
+            data=result.model_dump(),
+            reasoning_summary=result.explanation,
         )

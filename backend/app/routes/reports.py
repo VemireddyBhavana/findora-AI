@@ -1,17 +1,30 @@
 """Lost and Found item report CRUD, combined search, My Reports, and safe image serving."""
 
+import json
 import math
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.agents.orchestrator import orchestrator_agent
 from app.database import get_db
 from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import Match
+from app.models.workflow import Match, ReportAnalysis
+from app.schemas.ai import ReportAnalysisResponse
 from app.schemas.report import (
     CombinedReportItem,
     FoundItemOwnerResponse,
@@ -32,6 +45,37 @@ from app.utils.image_storage import (
 from app.utils.security import get_current_user
 
 router = APIRouter(tags=["Reports & Media"])
+AUTO_TRIGGER_INVESTIGATION = True
+
+
+def _schedule_investigation(
+    background_tasks: BackgroundTasks,
+    db: Session,
+    *,
+    report_type: str,
+    report_id: int,
+    user_id: int,
+    reason: str,
+) -> None:
+    """Queue and schedule background multi-agent investigation after report persistence."""
+    if not AUTO_TRIGGER_INVESTIGATION:
+        return
+    inv, is_new = orchestrator_agent.queue_investigation(
+        db,
+        report_type=report_type,
+        report_id=report_id,
+        user_id=user_id,
+        trigger_reason=reason,
+    )
+    if is_new:
+        session_factory = sessionmaker(
+            autocommit=False, autoflush=False, bind=db.get_bind()
+        )
+        background_tasks.add_task(
+            orchestrator_agent.execute_investigation,
+            inv.investigation_id,
+            session_factory,
+        )
 
 
 def _count_lost_matches(db: Session, lost_id: int) -> int:
@@ -168,6 +212,7 @@ def serve_uploaded_image(filename: str):
     status_code=status.HTTP_201_CREATED,
 )
 async def create_lost_report(
+    background_tasks: BackgroundTasks,
     item_name: str = Form(..., min_length=2, max_length=160),
     category: str = Form(..., min_length=2, max_length=60),
     description: str = Form(..., min_length=10),
@@ -209,6 +254,15 @@ async def create_lost_report(
         )
         db.add(report)
         db.commit()
+        db.refresh(report)
+        _schedule_investigation(
+            background_tasks,
+            db,
+            report_type="lost",
+            report_id=report.id,
+            user_id=current_user.id,
+            reason="lost_report_created",
+        )
         db.refresh(report)
         return _serialize_lost_owner(report, 0)
     except Exception:
@@ -279,6 +333,7 @@ def get_lost_report(report_id: int, db: Session = Depends(get_db)):
 def update_lost_report(
     report_id: int,
     payload: LostItemUpdateRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -299,6 +354,16 @@ def update_lost_report(
 
     db.commit()
     db.refresh(report)
+    if updates:
+        _schedule_investigation(
+            background_tasks,
+            db,
+            report_type="lost",
+            report_id=report.id,
+            user_id=current_user.id,
+            reason="lost_report_updated",
+        )
+        db.refresh(report)
     return _serialize_lost_owner(report, _count_lost_matches(db, report.id))
 
 
@@ -333,6 +398,7 @@ def delete_lost_report(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_found_report(
+    background_tasks: BackgroundTasks,
     item_name: str = Form(..., min_length=2, max_length=160),
     category: str = Form(..., min_length=2, max_length=60),
     description: str = Form(..., min_length=10),
@@ -374,6 +440,15 @@ async def create_found_report(
         )
         db.add(confidential)
         db.commit()
+        db.refresh(report)
+        _schedule_investigation(
+            background_tasks,
+            db,
+            report_type="found",
+            report_id=report.id,
+            user_id=current_user.id,
+            reason="found_report_created",
+        )
         db.refresh(report)
         return _serialize_found_owner(report, 0)
     except Exception:
@@ -444,6 +519,7 @@ def get_found_report(report_id: int, db: Session = Depends(get_db)):
 def update_found_report(
     report_id: int,
     payload: FoundItemUpdateRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -464,6 +540,16 @@ def update_found_report(
 
     db.commit()
     db.refresh(report)
+    if updates:
+        _schedule_investigation(
+            background_tasks,
+            db,
+            report_type="found",
+            report_id=report.id,
+            user_id=current_user.id,
+            reason="found_report_updated",
+        )
+        db.refresh(report)
     return _serialize_found_owner(report, _count_found_matches(db, report.id))
 
 
@@ -600,4 +686,67 @@ def explore_reports(
         page=page,
         page_size=page_size,
         total_pages=math.ceil(total / page_size) if total else 0,
+    )
+
+
+@router.get(
+    "/reports/{report_type}/{report_id}/analysis",
+    response_model=ReportAnalysisResponse,
+)
+def get_report_analysis(
+    report_type: Literal["lost", "found"],
+    report_id: int,
+    db: Session = Depends(get_db),
+):
+    """Return persisted public-safe Gemini image and context analysis for a report."""
+    model_cls = LostItem if report_type == "lost" else FoundItem
+    report = db.query(model_cls).filter(model_cls.id == report_id).first()
+    if not report:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Report not found.",
+        )
+
+    latest = (
+        db.query(ReportAnalysis)
+        .filter(
+            ReportAnalysis.report_type == report_type,
+            ReportAnalysis.report_id == report_id,
+        )
+        .order_by(ReportAnalysis.updated_at.desc())
+        .first()
+    )
+    if not latest:
+        return ReportAnalysisResponse(
+            report_id=report_id,
+            report_type=report_type,
+            image_status="unavailable" if not report.image_path else "pending",
+            context_status="pending",
+            analysis_status="pending",
+        )
+
+    img_json = None
+    ctx_json = None
+    if latest.image_analysis:
+        try:
+            img_json = json.loads(latest.image_analysis)
+        except Exception:
+            img_json = None
+    if latest.context_analysis:
+        try:
+            ctx_json = json.loads(latest.context_analysis)
+        except Exception:
+            ctx_json = None
+
+    return ReportAnalysisResponse(
+        report_id=report_id,
+        report_type=report_type,
+        image_status=latest.image_status,
+        context_status=latest.context_status,
+        analysis_status=latest.analysis_status,
+        model_name=latest.model_name,
+        image_analysis=img_json,
+        context_analysis=ctx_json,
+        error_message=latest.error_message,
+        updated_at=latest.updated_at,
     )

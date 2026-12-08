@@ -1,4 +1,4 @@
-"""Matches, Verification, Notifications, Recovery Tokens, and Agent Logs SQLAlchemy models."""
+"""Matches, Investigations, ReportAnalysis, Verification, Notifications, Recovery Tokens, and Agent Logs models."""
 
 from datetime import datetime, timezone
 from sqlalchemy import (
@@ -22,6 +22,58 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Investigation(Base):
+    """Autonomous multi-agent investigation run triggered by a lost or found report."""
+
+    __tablename__ = "investigations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    investigation_id = Column(String(64), unique=True, nullable=False, index=True)
+    trigger_report_id = Column(Integer, nullable=False, index=True)
+    trigger_report_type = Column(String(20), nullable=False, index=True)
+    trigger_version_hash = Column(String(64), nullable=False, index=True)
+    triggered_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    investigation_status = Column(String(30), nullable=False, default="queued", index=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    candidate_count = Column(Integer, nullable=False, default=0)
+    match_count = Column(Integer, nullable=False, default=0)
+    error_summary = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ReportAnalysis(Base):
+    """Cached Gemini multimodal image and context analysis per report version."""
+
+    __tablename__ = "report_analyses"
+    __table_args__ = (
+        UniqueConstraint(
+            "report_type",
+            "report_id",
+            "content_hash",
+            name="uq_report_analysis_version",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_id = Column(Integer, nullable=False, index=True)
+    report_type = Column(String(20), nullable=False, index=True)
+    content_hash = Column(String(64), nullable=False, index=True)
+    image_analysis = Column(Text, nullable=True)
+    context_analysis = Column(Text, nullable=True)
+    image_status = Column(String(30), nullable=False, default="pending")
+    context_status = Column(String(30), nullable=False, default="pending")
+    analysis_status = Column(String(30), nullable=False, default="pending", index=True)
+    model_name = Column(String(80), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
 class Match(Base):
     """Candidate match between a lost item and a found item (Phase 4)."""
 
@@ -43,6 +95,14 @@ class Match(Base):
     time_similarity = Column(Float, nullable=True)
     overall_score = Column(Float, nullable=True)
     explanation = Column(Text, nullable=True)
+    available_evidence = Column(Text, nullable=True)
+    missing_evidence = Column(Text, nullable=True)
+    matching_evidence = Column(Text, nullable=True)
+    conflicting_evidence = Column(Text, nullable=True)
+    match_classification = Column(String(60), nullable=True)
+    analysis_model = Column(String(80), nullable=True)
+    scoring_version = Column(String(40), nullable=True)
+    investigation_id = Column(String(64), nullable=True, index=True)
     status = Column(String(40), nullable=False, default="Potential Match", index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at = Column(

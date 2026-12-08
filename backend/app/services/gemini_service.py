@@ -1,13 +1,29 @@
-"""Secure Google Gemini API client foundation using the official google-genai SDK."""
+"""Secure Google Gemini API client with structured JSON output, retries, timeout, and concurrency control."""
 
+import json
+import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
+
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
+from pydantic import BaseModel, ValidationError
 
 from app.config import settings
 
 STATUS_CACHE_TTL_SECONDS = 300
+T = TypeVar("T", bound=BaseModel)
+
+
+class GeminiExecutionError(Exception):
+    """Sanitized exception raised when a Gemini API request fails."""
+
+    def __init__(self, message: str, error_type: str = "GeminiError", retryable: bool = False):
+        super().__init__(message)
+        self.message = message
+        self.error_type = error_type
+        self.retryable = retryable
 
 
 class GeminiService:
@@ -18,6 +34,9 @@ class GeminiService:
         self._model = settings.GEMINI_MODEL
         self._verified_model: Optional[str] = None
         self._verified_at: float = 0.0
+        self._semaphore = threading.BoundedSemaphore(
+            max(1, settings.GEMINI_MAX_CONCURRENCY)
+        )
 
     @property
     def is_api_key_configured(self) -> bool:
@@ -29,11 +48,24 @@ class GeminiService:
         """Return whether a Gemini model identifier is configured."""
         return bool(self._model)
 
-    def _create_client(self) -> genai.Client:
+    @property
+    def model_name(self) -> str:
+        """Return the configured Gemini model identifier."""
+        return self._model
+
+    def _create_client(self, timeout_seconds: Optional[int] = None) -> genai.Client:
         """Instantiate an authenticated google-genai client server-side."""
         if not self.is_api_key_configured:
-            raise ValueError("Gemini API key is not configured.")
-        return genai.Client(api_key=self._api_key)
+            raise GeminiExecutionError(
+                "Gemini API key is not configured.",
+                error_type="ConfigurationError",
+                retryable=False,
+            )
+        timeout_ms = (timeout_seconds or settings.GEMINI_TIMEOUT_SECONDS) * 1000
+        return genai.Client(
+            api_key=self._api_key,
+            http_options=types.HttpOptions(timeout=timeout_ms),
+        )
 
     def get_status(self) -> Dict[str, Any]:
         """Return Gemini configuration presence and live operational verification.
@@ -75,7 +107,7 @@ class GeminiService:
             }
 
         try:
-            client = self._create_client()
+            client = self._create_client(timeout_seconds=15)
             client.models.generate_content(
                 model=self._model,
                 contents="OK",
@@ -103,6 +135,142 @@ class GeminiService:
                 "status": "unavailable",
                 "message": f"Gemini API verification failed ({error_type}). Check API key and model configuration.",
             }
+
+    @staticmethod
+    def _is_retryable_exception(exc: Exception) -> bool:
+        if isinstance(exc, genai_errors.APIError):
+            code = getattr(exc, "code", None)
+            if code in (429, 500, 502, 503, 504):
+                return True
+            return False
+        return isinstance(exc, (TimeoutError, ConnectionError))
+
+    def _run_with_retries(self, fn):
+        """Execute a Gemini SDK call with concurrency limit and exponential backoff."""
+        max_attempts = max(1, settings.GEMINI_MAX_RETRIES + 1)
+        last_exc: Optional[Exception] = None
+
+        for attempt in range(max_attempts):
+            try:
+                with self._semaphore:
+                    return fn()
+            except GeminiExecutionError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                retryable = self._is_retryable_exception(exc)
+                if not retryable or attempt >= max_attempts - 1:
+                    self._verified_at = 0.0
+                    err_name = type(exc).__name__
+                    code = getattr(exc, "code", None)
+                    detail = f"Gemini request failed ({err_name}" + (
+                        f", HTTP {code}" if code else ""
+                    ) + ")."
+                    raise GeminiExecutionError(
+                        detail, error_type=err_name, retryable=retryable
+                    ) from exc
+
+                delay = min(4.0, 0.75 * (2**attempt))
+                time.sleep(delay)
+
+        raise GeminiExecutionError(
+            f"Gemini request failed ({type(last_exc).__name__ if last_exc else 'Unknown'})."
+        )
+
+    def generate_structured_json(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        response_schema: Type[T],
+        images: Optional[List[Tuple[bytes, str]]] = None,
+        temperature: float = 0.1,
+    ) -> Tuple[T, int]:
+        """Call Gemini and return a validated Pydantic model alongside execution duration_ms."""
+        if not self.is_api_key_configured or not self.is_model_configured:
+            raise GeminiExecutionError(
+                "Gemini API key or model is not configured.",
+                error_type="ConfigurationError",
+            )
+
+        contents: List[Any] = [prompt]
+        if images:
+            for img_bytes, mime_type in images:
+                contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+
+        start = time.perf_counter()
+
+        def _invoke():
+            client = self._create_client()
+            return client.models.generate_content(
+                model=self._model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    temperature=temperature,
+                ),
+            )
+
+        response = self._run_with_retries(_invoke)
+        duration_ms = max(1, int((time.perf_counter() - start) * 1000))
+
+        raw_text = (getattr(response, "text", None) or "").strip()
+        if not raw_text:
+            raise GeminiExecutionError(
+                "Gemini returned an empty response.",
+                error_type="EmptyResponseError",
+            )
+
+        try:
+            parsed = json.loads(raw_text)
+            validated = response_schema.model_validate(parsed)
+            return validated, duration_ms
+        except (json.JSONDecodeError, ValidationError) as exc:
+            raise GeminiExecutionError(
+                f"Gemini returned invalid structured JSON ({type(exc).__name__}).",
+                error_type="InvalidStructuredResponse",
+            ) from exc
+
+    def generate_text(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        temperature: float = 0.3,
+        max_output_tokens: int = 600,
+    ) -> Tuple[str, int]:
+        """Call Gemini for grounded conversational text output."""
+        if not self.is_api_key_configured or not self.is_model_configured:
+            raise GeminiExecutionError(
+                "Gemini API key or model is not configured.",
+                error_type="ConfigurationError",
+            )
+
+        start = time.perf_counter()
+
+        def _invoke():
+            client = self._create_client()
+            return client.models.generate_content(
+                model=self._model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                ),
+            )
+
+        response = self._run_with_retries(_invoke)
+        duration_ms = max(1, int((time.perf_counter() - start) * 1000))
+        text = (getattr(response, "text", None) or "").strip()
+        if not text:
+            raise GeminiExecutionError(
+                "Gemini returned an empty text response.",
+                error_type="EmptyResponseError",
+            )
+        return text, duration_ms
 
 
 gemini_service = GeminiService()

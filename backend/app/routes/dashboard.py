@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
-from app.models.workflow import Match
+from app.models.workflow import AgentLog, Investigation, Match
 from app.routes.reports import _found_to_combined, _lost_to_combined
+from app.schemas.ai import AgentLogResponse
 from app.schemas.report import (
     ActivityTrendItem,
     CategoryCountItem,
@@ -21,13 +22,34 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 @router.get("/stats", response_model=DashboardStatsResponse)
 def get_dashboard_stats(db: Session = Depends(get_db)):
-    """Return real SQLAlchemy-derived counts, category distributions, trends, and recent public reports."""
+    """Return real SQLAlchemy-derived counts, investigation stats, charts, and recent activity."""
     total_lost = db.query(func.count(LostItem.id)).scalar() or 0
     total_found = db.query(func.count(FoundItem.id)).scalar() or 0
     total_matches = db.query(func.count(Match.id)).scalar() or 0
     total_recovered = (
         (db.query(func.count(LostItem.id)).filter(LostItem.status == "Recovered").scalar() or 0)
         + (db.query(func.count(FoundItem.id)).filter(FoundItem.status == "Recovered").scalar() or 0)
+    )
+
+    active_investigations = (
+        db.query(func.count(Investigation.id))
+        .filter(Investigation.investigation_status.in_(["queued", "running"]))
+        .scalar()
+        or 0
+    )
+    completed_investigations = (
+        db.query(func.count(Investigation.id))
+        .filter(Investigation.investigation_status == "completed")
+        .scalar()
+        or 0
+    )
+    failed_investigations = (
+        db.query(func.count(Investigation.id))
+        .filter(
+            Investigation.investigation_status.in_(["failed", "partially_completed"])
+        )
+        .scalar()
+        or 0
     )
 
     cat_map: dict[str, dict[str, int]] = defaultdict(lambda: {"lost": 0, "found": 0})
@@ -83,12 +105,20 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         recent_lost + recent_found, key=lambda r: r.created_at, reverse=True
     )[:6]
 
+    recent_logs = (
+        db.query(AgentLog).order_by(AgentLog.id.desc()).limit(6).all()
+    )
+
     return DashboardStatsResponse(
         total_lost_reports=total_lost,
         total_found_reports=total_found,
         total_ai_matches=total_matches,
         total_recovered_items=total_recovered,
+        active_investigations=active_investigations,
+        completed_investigations=completed_investigations,
+        failed_investigations=failed_investigations,
         category_distribution=category_distribution,
         activity_over_time=activity_over_time,
         recent_reports=recent_reports,
+        recent_ai_activity=[AgentLogResponse.model_validate(log) for log in recent_logs],
     )

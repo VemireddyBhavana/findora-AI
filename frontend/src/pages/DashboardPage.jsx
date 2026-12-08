@@ -31,13 +31,15 @@ import StatusIndicator from '../components/StatusIndicator';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import { SkeletonCard } from '../components/LoadingSpinner';
-import { AGENT_PIPELINE_DEFINITIONS } from '../utils';
+import { agentService } from '../services/agentService';
 import { dashboardService } from '../services/dashboardService';
 import { extractApiError, resolveMediaUrl } from '../services/api';
 
 export default function DashboardPage() {
-  const { health, aiStatus, refreshSystemStatus } = useOutletContext();
+  const { health, aiStatus, refreshSystemStatus, refreshUnreadCount } =
+    useOutletContext();
   const [stats, setStats] = useState(null);
+  const [agents, setAgents] = useState([]);
   const [loadingStats, setLoadingStats] = useState(true);
   const [statsError, setStatsError] = useState(null);
 
@@ -45,8 +47,12 @@ export default function DashboardPage() {
     setLoadingStats(true);
     setStatsError(null);
     try {
-      const data = await dashboardService.getStats();
+      const [data, agentRows] = await Promise.all([
+        dashboardService.getStats(),
+        agentService.getAgentsOverview().catch(() => []),
+      ]);
       setStats(data);
+      setAgents(Array.isArray(agentRows) ? agentRows : []);
     } catch (err) {
       setStatsError(extractApiError(err, 'Unable to load dashboard statistics.'));
       setStats(null);
@@ -61,6 +67,7 @@ export default function DashboardPage() {
 
   const handleRefreshAll = () => {
     refreshSystemStatus();
+    refreshUnreadCount?.();
     loadStats();
   };
 
@@ -82,7 +89,9 @@ export default function DashboardPage() {
     {
       label: 'AI Matches',
       value: stats ? stats.total_ai_matches : '—',
-      note: stats ? 'SQLite match records (Phase 4)' : 'Unavailable',
+      note: stats
+        ? `${stats.active_investigations} active • ${stats.completed_investigations} completed inv.`
+        : 'Unavailable',
       icon: Sparkles,
       tone: 'text-[#6D28D9] bg-violet-50',
     },
@@ -286,7 +295,7 @@ export default function DashboardPage() {
         </Card>
       </section>
 
-      {/* Recent Reports & Recent AI Matches */}
+      {/* Recent Reports & Recent AI Activity */}
       <section className="grid gap-6 lg:grid-cols-2">
         <Card
           title="Recent Public Reports"
@@ -316,7 +325,7 @@ export default function DashboardPage() {
                     className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white border border-[#E2E8F0]">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
                         {imgSrc ? (
                           <img
                             src={imgSrc}
@@ -353,22 +362,49 @@ export default function DashboardPage() {
         </Card>
 
         <Card
-          title="Recent AI Matches"
-          subtitle="Cross-item candidates flagged by MatchingAgent (Phase 4)"
+          title="Recent AI Investigation Activity"
+          subtitle={
+            stats
+              ? `Active: ${stats.active_investigations} • Completed: ${stats.completed_investigations} • Issues/Failed: ${stats.failed_investigations}`
+              : 'Autonomous multi-agent execution events'
+          }
           action={
             <Link
-              to="/app/matches"
+              to="/app/investigation"
               className="text-xs font-semibold text-[#6D28D9] hover:underline"
             >
-              Open AI Matches
+              Open Monitor
             </Link>
           }
         >
-          <EmptyState
-            icon={Sparkles}
-            title="No AI Matches Yet"
-            description="Autonomous Gemini matching is scheduled for Phase 4. Submitted reports are safely stored and ready for investigation."
-          />
+          {!stats?.recent_ai_activity?.length ? (
+            <EmptyState
+              icon={Sparkles}
+              title="No AI Activity Yet"
+              description="Submit a lost or found report to automatically trigger Orchestrator, Vision, Context, Matching, and Notification agents."
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {stats.recent_ai_activity.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-start justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#0F172A]">
+                      {log.agent_name} — <span className="text-[#4F46E5]">{log.action}</span>
+                    </p>
+                    {log.output_summary && (
+                      <p className="mt-0.5 truncate text-[#64748B]">
+                        {log.output_summary}
+                      </p>
+                    )}
+                  </div>
+                  <StatusIndicator status={log.status} label={log.status} />
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </section>
 
@@ -377,7 +413,7 @@ export default function DashboardPage() {
         <Card
           className="lg:col-span-2"
           title="Multi-Agent Pipeline Overview"
-          subtitle="Seven backend agent modules initialized and awaiting Phase 4 execution"
+          subtitle="Real status derived from agent execution logs"
           action={
             <Link to="/app/investigation">
               <Button variant="outline" size="sm" icon={Activity}>
@@ -387,7 +423,7 @@ export default function DashboardPage() {
           }
         >
           <div className="grid gap-2.5 sm:grid-cols-2">
-            {AGENT_PIPELINE_DEFINITIONS.map((agent) => (
+            {agents.map((agent) => (
               <div
                 key={agent.id}
                 className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5"
@@ -397,10 +433,21 @@ export default function DashboardPage() {
                     {agent.name}
                   </p>
                   <p className="truncate text-[11px] text-[#64748B]">
-                    {agent.role}
+                    {agent.latest_action}
                   </p>
                 </div>
-                <StatusIndicator status="idle" label="Idle" />
+                <StatusIndicator
+                  status={
+                    agent.status === 'pending_implementation'
+                      ? 'pending'
+                      : agent.status
+                  }
+                  label={
+                    agent.status === 'pending_implementation'
+                      ? 'Phase 5'
+                      : agent.status
+                  }
+                />
               </div>
             ))}
           </div>
@@ -426,13 +473,13 @@ export default function DashboardPage() {
                 Report Found Item
               </Button>
             </Link>
-            <Link to="/app/explore" className="block">
+            <Link to="/app/matches" className="block">
               <Button
                 variant="outline"
                 className="w-full justify-start"
-                icon={Compass}
+                icon={Sparkles}
               >
-                Explore Public Items
+                Inspect AI Matches
               </Button>
             </Link>
             <Link to="/app/detective" className="block">

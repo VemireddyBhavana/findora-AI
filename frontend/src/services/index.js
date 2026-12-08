@@ -9,6 +9,7 @@ export { authService } from './authService';
 export { reportService } from './reportService';
 export { dashboardService } from './dashboardService';
 export { adminService } from './adminService';
+export { investigationService } from './investigationService';
 export { matchService } from './matchService';
 export { agentService } from './agentService';
 export { verificationService } from './verificationService';

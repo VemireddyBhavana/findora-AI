@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   Compass,
+  Cpu,
   FilePlus2,
   FileSearch,
   LayoutGrid,
@@ -19,6 +20,7 @@ import Modal from '../components/Modal';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import LoadingSpinner from '../components/LoadingSpinner';
+import StatusIndicator from '../components/StatusIndicator';
 import { ITEM_CATEGORIES, REPORT_STATUSES } from '../utils';
 import { reportService } from '../services/reportService';
 import { extractApiError, resolveMediaUrl } from '../services/api';
@@ -35,6 +37,8 @@ export default function ExploreItemsPage() {
   const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState('grid');
   const [selectedItem, setSelectedItem] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
 
   const [data, setData] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
   const [loading, setLoading] = useState(true);
@@ -81,6 +85,29 @@ export default function ExploreItemsPage() {
     fetchItems();
   }, [fetchItems]);
 
+  useEffect(() => {
+    if (!selectedItem) {
+      setAnalysis(null);
+      return;
+    }
+    let cancelled = false;
+    setAnalysisLoading(true);
+    reportService
+      .getReportAnalysis(selectedItem.type, selectedItem.id)
+      .then((res) => {
+        if (!cancelled) setAnalysis(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAnalysis(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAnalysisLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedItem]);
+
   const clearFilters = () => {
     setSearch('');
     setActiveTab('all');
@@ -91,6 +118,8 @@ export default function ExploreItemsPage() {
     setSortOrder('newest');
     setPage(1);
   };
+
+  const imgAnalysis = analysis?.image_analysis;
 
   return (
     <div className="space-y-6">
@@ -325,7 +354,7 @@ export default function ExploreItemsPage() {
         </div>
       )}
 
-      {/* Public Item Details Modal */}
+      {/* Public Item Details + AI Image Analysis Modal */}
       <Modal
         isOpen={Boolean(selectedItem)}
         onClose={() => setSelectedItem(null)}
@@ -336,9 +365,9 @@ export default function ExploreItemsPage() {
             <Button variant="outline" onClick={() => setSelectedItem(null)}>
               Close
             </Button>
-            <Link to="/app/verification">
+            <Link to="/app/matches">
               <Button variant="primary" icon={ShieldCheck}>
-                Start Ownership Verification
+                Check AI Matches
               </Button>
             </Link>
           </>
@@ -385,6 +414,93 @@ export default function ExploreItemsPage() {
                   {selectedItem.event_time ? `at ${selectedItem.event_time}` : ''}
                 </span>
               </div>
+            </div>
+
+            {/* Persisted Gemini AI Image Analysis Section */}
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                  <Cpu className="h-4 w-4 text-[#4F46E5]" />
+                  AI Image Analysis
+                </span>
+                <StatusIndicator
+                  status={
+                    analysisLoading
+                      ? 'running'
+                      : analysis?.image_status === 'completed'
+                        ? 'completed'
+                        : analysis?.image_status === 'failed'
+                          ? 'failed'
+                          : analysis?.image_status === 'unavailable'
+                            ? 'idle'
+                            : 'pending'
+                  }
+                  label={
+                    analysisLoading
+                      ? 'Checking...'
+                      : analysis?.image_status || 'pending'
+                  }
+                />
+              </div>
+
+              {analysis?.image_status === 'completed' && imgAnalysis ? (
+                <dl className="mt-3 grid grid-cols-2 gap-2.5 text-[11px]">
+                  <div>
+                    <dt className="text-[#64748B]">Detected Item Type</dt>
+                    <dd className="font-semibold text-[#0F172A]">
+                      {imgAnalysis.item_type || 'unknown'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Detected Colours</dt>
+                    <dd className="font-semibold text-[#0F172A]">
+                      {[imgAnalysis.primary_colour, ...(imgAnalysis.secondary_colours || [])]
+                        .filter(Boolean)
+                        .join(', ') || 'unknown'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Visible Brand</dt>
+                    <dd className="font-semibold text-[#0F172A]">
+                      {imgAnalysis.visible_brand || 'unknown'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#64748B]">Visible Material</dt>
+                    <dd className="font-semibold text-[#0F172A]">
+                      {imgAnalysis.material || 'unknown'}
+                    </dd>
+                  </div>
+                  {imgAnalysis.distinguishing_characteristics?.length > 0 && (
+                    <div className="col-span-2">
+                      <dt className="text-[#64748B]">Distinguishing Visual Characteristics</dt>
+                      <dd className="font-medium text-[#0F172A]">
+                        {imgAnalysis.distinguishing_characteristics.join(', ')}
+                      </dd>
+                    </div>
+                  )}
+                  {imgAnalysis.analysis_limitations?.length > 0 && (
+                    <div className="col-span-2">
+                      <dt className="text-[#64748B]">Image Limitations</dt>
+                      <dd className="text-[#64748B]">
+                        {imgAnalysis.analysis_limitations.join(', ')}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              ) : analysis?.image_status === 'unavailable' ? (
+                <p className="mt-2 text-[#64748B]">
+                  Image analysis unavailable (no image attached to this report).
+                </p>
+              ) : analysis?.image_status === 'failed' ? (
+                <p className="mt-2 text-[#EF4444]">
+                  {analysis.error_message || 'Image analysis failed.'}
+                </p>
+              ) : (
+                <p className="mt-2 text-[#64748B]">
+                  Image analysis is pending background agent completion.
+                </p>
+              )}
             </div>
           </div>
         )}

@@ -1,41 +1,65 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, Scale, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { RefreshCw, Scale, Sparkles } from 'lucide-react';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
 import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import LoadingSpinner from '../components/LoadingSpinner';
 import MatchCard from '../components/MatchCard';
 import Modal from '../components/Modal';
 import { MATCH_SCORING_WEIGHTS } from '../utils';
+import { matchService } from '../services/matchService';
+import { extractApiError, resolveMediaUrl } from '../services/api';
+import { useToast } from '../context/ToastContext';
 
 export default function AiMatchesPage() {
-  const navigate = useNavigate();
+  const { addToast } = useToast();
+  const [matches, setMatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedMatch, setSelectedMatch] = useState(null);
 
-  // Real matches will load from GET /api/matches in Phase 4; zero dummy matches.
-  const matches = [];
+  const loadMatches = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await matchService.listMatches();
+      setMatches(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to load AI matches.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMatches();
+  }, [loadMatches]);
+
+  const handleVerifyNotice = (match) => {
+    addToast({
+      type: 'info',
+      title: 'Ownership Verification Activates in Phase 5',
+      message: `MATCH-${match.id} is saved and ready. Dynamic confidential verification Q&A and QR recovery will be implemented in Phase 5.`,
+    });
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
-        <div className="flex items-start gap-2.5">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-          <p>
-            <strong>AI Matching Integration Pending (Phase 4):</strong> Similarity
-            scores are computed server-side by <code>MatchingAgent</code> and weights
-            are adjusted when images are absent. Similarity scores never establish
-            verified ownership.
-          </p>
-        </div>
-        <Badge variant="warning">Pending AI</Badge>
-      </div>
-
       {/* Scoring Architecture Design */}
       <Card
-        title="Explainable Match Scoring Design"
-        subtitle="Server-side weight allocation (re-normalized automatically when an item image is absent)"
-        action={<Badge variant="primary">40 / 30 / 20 / 10 Model</Badge>}
+        title="Explainable AI Match Scoring"
+        subtitle="Real multi-agent weighted similarity (weights redistribute proportionally when an image is unavailable)"
+        action={
+          <div className="flex items-center gap-2">
+            <Badge variant="primary">40 / 30 / 20 / 10 Model</Badge>
+            <Button variant="outline" size="sm" icon={RefreshCw} onClick={loadMatches}>
+              Refresh
+            </Button>
+          </div>
+        }
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {MATCH_SCORING_WEIGHTS.map((axis) => (
@@ -62,7 +86,15 @@ export default function AiMatchesPage() {
         </div>
       </Card>
 
-      {matches.length === 0 ? (
+      {loading ? (
+        <LoadingSpinner label="Loading AI potential matches from SQLite..." />
+      ) : error ? (
+        <ErrorState
+          title="Could Not Load AI Matches"
+          message={error}
+          onRetry={loadMatches}
+        />
+      ) : matches.length === 0 ? (
         <EmptyState
           icon={Sparkles}
           title="No Potential Matches Yet"
@@ -89,18 +121,22 @@ export default function AiMatchesPage() {
               key={match.id}
               match={match}
               onViewMatch={setSelectedMatch}
-              onVerifyOwnership={() => navigate('/app/verification')}
+              onVerifyOwnership={handleVerifyNotice}
             />
           ))}
         </div>
       )}
 
-      {/* Side-by-Side Comparison Modal (ready for Phase 4 real match payloads) */}
+      {/* Side-by-Side Comparison Modal */}
       <Modal
         isOpen={Boolean(selectedMatch)}
         onClose={() => setSelectedMatch(null)}
         title="Side-by-Side Match Comparison"
-        subtitle={selectedMatch ? `Match Reference: ${selectedMatch.id}` : ''}
+        subtitle={
+          selectedMatch
+            ? `MATCH-${selectedMatch.id} • Overall ${Number(selectedMatch.overall_score).toFixed(1)}% (${selectedMatch.match_classification})`
+            : ''
+        }
         maxWidth="max-w-3xl"
         footer={
           <>
@@ -111,11 +147,12 @@ export default function AiMatchesPage() {
               variant="primary"
               icon={Scale}
               onClick={() => {
+                const m = selectedMatch;
                 setSelectedMatch(null);
-                navigate('/app/verification');
+                if (m) handleVerifyNotice(m);
               }}
             >
-              Proceed to Verification
+              Verify Ownership (Phase 5 Pending)
             </Button>
           </>
         }
@@ -123,23 +160,55 @@ export default function AiMatchesPage() {
         {selectedMatch && (
           <div className="space-y-5">
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/40 p-4 text-xs">
-                <Badge variant="warning">Lost Report</Badge>
-                <h4 className="text-sm font-bold text-[#0F172A]">
-                  {selectedMatch.lostItem.name}
-                </h4>
-                <p className="text-[#64748B]">{selectedMatch.lostItem.description}</p>
-              </div>
-              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-xs">
-                <Badge variant="success">Found Report</Badge>
-                <h4 className="text-sm font-bold text-[#0F172A]">
-                  {selectedMatch.foundItem.name}
-                </h4>
-                <p className="text-[#64748B]">{selectedMatch.foundItem.description}</p>
-              </div>
+              {[
+                { label: 'Lost Report', item: selectedMatch.lost_item, tone: 'warning', box: 'border-amber-200 bg-amber-50/40' },
+                { label: 'Found Report', item: selectedMatch.found_item, tone: 'success', box: 'border-emerald-200 bg-emerald-50/40' },
+              ].map((col) => (
+                <div key={col.label} className={`space-y-2.5 rounded-xl border p-4 text-xs ${col.box}`}>
+                  <Badge variant={col.tone}>{col.item.report_key}</Badge>
+                  {col.item.image_url && (
+                    <img
+                      src={resolveMediaUrl(col.item.image_url)}
+                      alt={col.item.item_name}
+                      className="h-36 w-full rounded-lg object-cover border border-[#E2E8F0]"
+                    />
+                  )}
+                  <h4 className="text-sm font-bold text-[#0F172A]">
+                    {col.item.item_name}
+                  </h4>
+                  <p className="text-[#64748B]">{col.item.description}</p>
+                  <p>
+                    <strong>Location:</strong> {col.item.location}
+                  </p>
+                  <p>
+                    <strong>Date/Time:</strong> {col.item.event_date} {col.item.event_time}
+                  </p>
+                </div>
+              ))}
             </div>
-            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs text-[#64748B]">
-              {selectedMatch.explanation}
+
+            <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs">
+              <p className="text-[#0F172A]">
+                <strong>Explanation:</strong> {selectedMatch.explanation}
+              </p>
+              {selectedMatch.matching_evidence?.length > 0 && (
+                <p className="text-emerald-800">
+                  <strong>Matching Evidence:</strong>{' '}
+                  {selectedMatch.matching_evidence.join('; ')}
+                </p>
+              )}
+              {selectedMatch.conflicting_evidence?.length > 0 && (
+                <p className="text-red-700">
+                  <strong>Conflicting Evidence:</strong>{' '}
+                  {selectedMatch.conflicting_evidence.join('; ')}
+                </p>
+              )}
+              {selectedMatch.missing_evidence?.length > 0 && (
+                <p className="text-amber-800">
+                  <strong>Missing Information:</strong>{' '}
+                  {selectedMatch.missing_evidence.join('; ')}
+                </p>
+              )}
             </div>
           </div>
         )}

@@ -1,5 +1,27 @@
 """API routes package for Findora AI."""
 
-from app.routes import admin, auth, dashboard, health, notifications, reports
+from app.routes import (
+    admin,
+    agents,
+    auth,
+    chatbot,
+    dashboard,
+    health,
+    investigations,
+    matches,
+    notifications,
+    reports,
+)
 
-__all__ = ["admin", "auth", "dashboard", "health", "notifications", "reports"]
+__all__ = [
+    "admin",
+    "agents",
+    "auth",
+    "chatbot",
+    "dashboard",
+    "health",
+    "investigations",
+    "matches",
+    "notifications",
+    "reports",
+]

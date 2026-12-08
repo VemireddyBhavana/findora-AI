@@ -45,4 +45,8 @@ export const reportService = {
     const { data } = await apiClient.delete(`/api/reports/found/${reportId}`);
     return data;
   },
+  getReportAnalysis: async (reportType, reportId) => {
+    const { data } = await apiClient.get(`/api/reports/${reportType}/${reportId}/analysis`);
+    return data;
+  },
 };
