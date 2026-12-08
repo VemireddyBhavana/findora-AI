@@ -15,11 +15,12 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.orchestrator import orchestrator_agent
+from app.config import settings
 from app.database import get_db
 from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem
 from app.models.user import User
@@ -39,6 +40,7 @@ from app.schemas.report import (
 from app.utils.image_storage import (
     build_image_url,
     delete_stored_image,
+    read_stored_image_bytes,
     resolve_safe_image_path,
     validate_and_save_image,
 )
@@ -248,7 +250,21 @@ def _assert_owner_or_admin(owner_id: int, current_user: User) -> None:
 
 @router.get("/uploads/{filename}")
 def serve_uploaded_image(filename: str):
-    """Serve validated public item images stored in backend/uploads."""
+    """Serve validated public item images stored locally or in Google Cloud Storage."""
+    if settings.GCS_BUCKET.strip():
+        loaded = read_stored_image_bytes(filename)
+        if not loaded:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Image not found.",
+            )
+        content, media_type = loaded
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
     safe_path = resolve_safe_image_path(filename)
     if not safe_path:
         raise HTTPException(

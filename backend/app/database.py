@@ -2,20 +2,21 @@
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from app.config import settings
 
-connect_args = (
-    {"check_same_thread": False}
-    if settings.DATABASE_URL.startswith("sqlite")
-    else {}
+_is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False} if _is_sqlite else {}
+
+engine = create_engine(
+    settings.DATABASE_URL,
+    connect_args=connect_args,
+    pool_pre_ping=not _is_sqlite,
 )
 
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
-
-if settings.DATABASE_URL.startswith("sqlite"):
+if _is_sqlite:
 
     @event.listens_for(engine, "connect")
     def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
@@ -38,15 +39,17 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def _ensure_table_columns(target_engine, table_name: str, column_ddls: dict[str, str]) -> None:
-    """Safely add new columns to an existing SQLite table without losing data."""
+    """Safely add new columns to an existing SQLite or PostgreSQL table without losing data."""
+    inspector = inspect(target_engine)
+    if not inspector.has_table(table_name):
+        return
+    existing = {col["name"] for col in inspector.get_columns(table_name)}
+    is_postgres = target_engine.dialect.name == "postgresql"
     with target_engine.begin() as conn:
-        existing = {
-            row[1]
-            for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
-        }
         for col_name, col_type in column_ddls.items():
             if col_name not in existing:
-                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+                ddl_type = "TIMESTAMP WITH TIME ZONE" if is_postgres and col_type.upper() == "DATETIME" else col_type
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {ddl_type}"))
 
 
 def init_db(target_engine=None) -> None:

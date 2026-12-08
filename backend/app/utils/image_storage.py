@@ -1,4 +1,4 @@
-"""Safe image upload validation, EXIF stripping, UUID naming, and local storage."""
+"""Safe image upload validation, EXIF stripping, UUID naming, and local/GCS storage."""
 
 import io
 import re
@@ -15,15 +15,41 @@ ALLOWED_FORMATS = {
     "PNG": "png",
     "WEBP": "webp",
 }
+MIME_BY_EXT = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_DIMENSION = 8000
 SAFE_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp)$")
 
+_gcs_client = None
+
+
+def _get_gcs_bucket():
+    """Return configured Google Cloud Storage bucket when GCS_BUCKET is enabled."""
+    global _gcs_client
+    bucket_name = settings.GCS_BUCKET.strip()
+    if not bucket_name:
+        return None
+    if _gcs_client is None:
+        from google.cloud import storage
+
+        _gcs_client = storage.Client()
+    return _gcs_client.bucket(bucket_name)
+
+
+def _gcs_blob_name(filename: str) -> str:
+    return f"uploads/{filename}"
+
 
 async def validate_and_save_image(file: UploadFile) -> str:
-    """Validate image file size, extension, and binary content, strip EXIF, and store locally.
+    """Validate image file size, extension, and binary content, strip EXIF, and persist safely.
 
-    Returns the generated UUID filename (relative to UPLOAD_DIR).
+    Stores objects in Google Cloud Storage when GCS_BUCKET is set, or UPLOAD_DIR locally.
+    Returns the generated UUID filename.
     """
     original_ext = Path(file.filename or "").suffix.lower()
     if original_ext and original_ext not in ALLOWED_EXTENSIONS:
@@ -72,6 +98,20 @@ async def validate_and_save_image(file: UploadFile) -> str:
 
             ext = ALLOWED_FORMATS[detected_format]
             filename = f"{uuid.uuid4().hex}.{ext}"
+            out_buf = io.BytesIO()
+            save_kwargs = {"format": detected_format}
+            if detected_format == "JPEG":
+                save_kwargs["quality"] = 90
+            stripped.save(out_buf, **save_kwargs)
+            payload_bytes = out_buf.getvalue()
+
+            bucket = _get_gcs_bucket()
+            if bucket is not None:
+                blob = bucket.blob(_gcs_blob_name(filename))
+                content_type = MIME_BY_EXT.get(f".{ext}", "application/octet-stream")
+                blob.upload_from_string(payload_bytes, content_type=content_type)
+                return filename
+
             settings.upload_path.mkdir(parents=True, exist_ok=True)
             dest = (settings.upload_path / filename).resolve()
             if dest.parent != settings.upload_path.resolve():
@@ -79,11 +119,7 @@ async def validate_and_save_image(file: UploadFile) -> str:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Invalid storage destination.",
                 )
-
-            save_kwargs = {"format": detected_format}
-            if detected_format == "JPEG":
-                save_kwargs["quality"] = 90
-            stripped.save(dest, **save_kwargs)
+            dest.write_bytes(payload_bytes)
             return filename
     except HTTPException:
         raise
@@ -98,6 +134,13 @@ def delete_stored_image(filename: str | None) -> None:
     """Safely remove a stored image file by validated UUID filename."""
     if not filename or not SAFE_FILENAME_RE.match(filename):
         return
+    bucket = _get_gcs_bucket()
+    if bucket is not None:
+        blob = bucket.blob(_gcs_blob_name(filename))
+        if blob.exists():
+            blob.delete()
+        return
+
     target = (settings.upload_path / filename).resolve()
     upload_root = settings.upload_path.resolve()
     if target.parent == upload_root and target.exists() and target.is_file():
@@ -105,7 +148,7 @@ def delete_stored_image(filename: str | None) -> None:
 
 
 def resolve_safe_image_path(filename: str) -> Path | None:
-    """Resolve an uploaded item image path safely, preventing traversal."""
+    """Resolve an uploaded item image path safely on local disk, preventing traversal."""
     if not SAFE_FILENAME_RE.match(filename):
         return None
     upload_root = settings.upload_path.resolve()
@@ -113,6 +156,28 @@ def resolve_safe_image_path(filename: str) -> Path | None:
     if candidate.parent != upload_root or not candidate.is_file():
         return None
     return candidate
+
+
+def read_stored_image_bytes(filename: str) -> tuple[bytes, str] | None:
+    """Load validated image bytes and MIME type from GCS (if configured) or local disk."""
+    if not SAFE_FILENAME_RE.match(filename):
+        return None
+    ext = Path(filename).suffix.lower()
+    mime = MIME_BY_EXT.get(ext)
+    if not mime:
+        return None
+
+    bucket = _get_gcs_bucket()
+    if bucket is not None:
+        blob = bucket.blob(_gcs_blob_name(filename))
+        if not blob.exists():
+            return None
+        return blob.download_as_bytes(), mime
+
+    safe_path = resolve_safe_image_path(filename)
+    if not safe_path:
+        return None
+    return safe_path.read_bytes(), mime
 
 
 def build_image_url(filename: str | None) -> str | None:

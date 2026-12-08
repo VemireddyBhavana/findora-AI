@@ -194,3 +194,77 @@ def test_batch_report_counts_and_match_list_authorization(tmp_path, monkeypatch)
             assert len(client.get("/api/matches", headers=hc).json()) == 0
     finally:
         fastapi_app.dependency_overrides.clear()
+
+
+def test_gcs_storage_backend_upload_read_and_delete(tmp_path, monkeypatch):
+    """When GCS_BUCKET is set, validated images upload, serve, read for Vision, and delete via GCS."""
+    import asyncio
+    import io
+
+    from PIL import Image
+    from starlette.datastructures import UploadFile
+
+    from app.utils import image_storage
+
+    store: dict[str, bytes] = {}
+
+    class _FakeBlob:
+        def __init__(self, key: str):
+            self.key = key
+
+        def upload_from_string(self, data: bytes, content_type: str | None = None):
+            store[self.key] = data
+
+        def exists(self) -> bool:
+            return self.key in store
+
+        def download_as_bytes(self) -> bytes:
+            return store[self.key]
+
+        def delete(self):
+            store.pop(self.key, None)
+
+    class _FakeBucket:
+        def blob(self, key: str) -> _FakeBlob:
+            return _FakeBlob(key)
+
+    _build_client(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "GCS_BUCKET", "findora-test-bucket")
+    monkeypatch.setattr(image_storage, "_get_gcs_bucket", lambda: _FakeBucket())
+    try:
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 32), (10, 40, 200)).save(buf, format="PNG")
+        buf.seek(0)
+        uf = UploadFile(file=buf, filename="photo.png")
+        saved_name = asyncio.run(image_storage.validate_and_save_image(uf))
+        assert saved_name.endswith(".png")
+        assert f"uploads/{saved_name}" in store
+
+        loaded = image_storage.read_stored_image_bytes(saved_name)
+        assert loaded is not None and loaded[1] == "image/png" and len(loaded[0]) > 0
+
+        with TestClient(fastapi_app) as client:
+            res = client.get(f"/api/uploads/{saved_name}")
+            assert res.status_code == 200
+            assert res.headers.get("content-type") == "image/png"
+            assert client.get("/api/uploads/..%2Fsecret.png").status_code == 404
+
+        image_storage.delete_stored_image(saved_name)
+        assert f"uploads/{saved_name}" not in store
+    finally:
+        fastapi_app.dependency_overrides.clear()
+
+
+def test_database_init_db_uses_portable_inspector(tmp_path):
+    """init_db initializes all tables, additive columns, and indexes cleanly using SQLAlchemy inspect."""
+    from sqlalchemy import inspect
+
+    from app.database import init_db
+
+    db_path = tmp_path / "portable_init.db"
+    eng = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    init_db(target_engine=eng)
+    insp = inspect(eng)
+    for table in ("users", "lost_items", "found_items", "matches", "recovery_tokens", "agent_logs"):
+        assert insp.has_table(table)
+    eng.dispose()

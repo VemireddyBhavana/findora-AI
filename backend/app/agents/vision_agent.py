@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
 from app.services.gemini_service import GeminiExecutionError, gemini_service
-from app.utils.image_storage import resolve_safe_image_path
+from app.utils.image_storage import read_stored_image_bytes
 
 MIME_BY_EXT = {
     ".jpg": "image/jpeg",
@@ -52,16 +52,10 @@ class VisionComparisonSchema(BaseModel):
 
 
 def _read_image_bytes(image_filename: str | None) -> tuple[bytes, str] | None:
-    """Safely load validated image bytes and MIME type from backend/uploads."""
+    """Safely load validated image bytes and MIME type from configured local or GCS storage."""
     if not image_filename:
         return None
-    path = resolve_safe_image_path(image_filename)
-    if not path:
-        return None
-    mime = MIME_BY_EXT.get(path.suffix.lower())
-    if not mime:
-        return None
-    return path.read_bytes(), mime
+    return read_stored_image_bytes(image_filename)
 
 
 class VisionAgent(BaseAgent):

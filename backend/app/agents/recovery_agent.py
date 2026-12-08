@@ -288,6 +288,12 @@ class RecoveryAgent(BaseAgent):
         if not claim:
             raise RecoveryError("Associated ownership claim not found.", status_code=404)
 
+        if claim.claim_status == "recovered":
+            raise RecoveryError(
+                "This ownership claim has already been recovered.",
+                status_code=409,
+            )
+
         if claim.claim_status not in ("approved", "recovery_ready"):
             raise RecoveryError(
                 f"Claim status '{claim.claim_status}' is not eligible for recovery handover.",

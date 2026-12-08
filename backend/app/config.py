@@ -22,6 +22,7 @@ class Settings:
 
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./findora.db").strip()
     UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "uploads").strip()
+    GCS_BUCKET: str = os.getenv("GCS_BUCKET", "").strip()
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173").strip()
 
     JWT_SECRET_KEY: str = (
