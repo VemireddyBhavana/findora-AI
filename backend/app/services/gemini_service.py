@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, Optional
 from google import genai
+from google.genai import types
 
 from app.config import settings
 
@@ -12,6 +13,7 @@ class GeminiService:
     def __init__(self) -> None:
         self._api_key = settings.GEMINI_API_KEY
         self._model = settings.GEMINI_MODEL
+        self._verified_model: Optional[str] = None
 
     @property
     def is_api_key_configured(self) -> bool:
@@ -33,7 +35,7 @@ class GeminiService:
         """Return Gemini configuration presence and live operational verification.
 
         Never exposes the API key and never reports operational status unless
-        an actual API request succeeds.
+        an actual generate_content request succeeds for the configured model.
         """
         if not self.is_api_key_configured:
             return {
@@ -55,9 +57,24 @@ class GeminiService:
                 "message": "AI integration is pending: GEMINI_MODEL is not configured.",
             }
 
+        if self._verified_model == self._model:
+            return {
+                "configured": True,
+                "model_configured": True,
+                "model": self._model,
+                "operational": True,
+                "status": "operational",
+                "message": "Gemini API connection verified.",
+            }
+
         try:
             client = self._create_client()
-            client.models.get(model=self._model)
+            client.models.generate_content(
+                model=self._model,
+                contents="OK",
+                config=types.GenerateContentConfig(max_output_tokens=4),
+            )
+            self._verified_model = self._model
             return {
                 "configured": True,
                 "model_configured": True,
@@ -67,6 +84,7 @@ class GeminiService:
                 "message": "Gemini API connection verified.",
             }
         except Exception as exc:
+            self._verified_model = None
             error_type = type(exc).__name__
             return {
                 "configured": True,
