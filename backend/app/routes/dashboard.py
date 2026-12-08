@@ -1,0 +1,94 @@
+"""Database-derived dashboard statistics endpoint."""
+
+from collections import defaultdict
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models.item import FoundItem, LostItem
+from app.models.workflow import Match
+from app.routes.reports import _found_to_combined, _lost_to_combined
+from app.schemas.report import (
+    ActivityTrendItem,
+    CategoryCountItem,
+    DashboardStatsResponse,
+)
+
+router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+
+
+@router.get("/stats", response_model=DashboardStatsResponse)
+def get_dashboard_stats(db: Session = Depends(get_db)):
+    """Return real SQLAlchemy-derived counts, category distributions, trends, and recent public reports."""
+    total_lost = db.query(func.count(LostItem.id)).scalar() or 0
+    total_found = db.query(func.count(FoundItem.id)).scalar() or 0
+    total_matches = db.query(func.count(Match.id)).scalar() or 0
+    total_recovered = (
+        (db.query(func.count(LostItem.id)).filter(LostItem.status == "Recovered").scalar() or 0)
+        + (db.query(func.count(FoundItem.id)).filter(FoundItem.status == "Recovered").scalar() or 0)
+    )
+
+    cat_map: dict[str, dict[str, int]] = defaultdict(lambda: {"lost": 0, "found": 0})
+    for category, count in (
+        db.query(LostItem.category, func.count(LostItem.id))
+        .group_by(LostItem.category)
+        .all()
+    ):
+        cat_map[category]["lost"] = count
+    for category, count in (
+        db.query(FoundItem.category, func.count(FoundItem.id))
+        .group_by(FoundItem.category)
+        .all()
+    ):
+        cat_map[category]["found"] = count
+
+    category_distribution = [
+        CategoryCountItem(category=cat, lost=counts["lost"], found=counts["found"])
+        for cat, counts in sorted(cat_map.items())
+    ]
+
+    trend_map: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"lost": 0, "found": 0, "recovered": 0}
+    )
+    for row in db.query(LostItem.date_lost, LostItem.status).all():
+        trend_map[row.date_lost]["lost"] += 1
+        if row.status == "Recovered":
+            trend_map[row.date_lost]["recovered"] += 1
+    for row in db.query(FoundItem.date_found, FoundItem.status).all():
+        trend_map[row.date_found]["found"] += 1
+        if row.status == "Recovered":
+            trend_map[row.date_found]["recovered"] += 1
+
+    activity_over_time = [
+        ActivityTrendItem(
+            date=date_key,
+            lost=vals["lost"],
+            found=vals["found"],
+            recovered=vals["recovered"],
+        )
+        for date_key, vals in sorted(trend_map.items())
+    ]
+
+    recent_lost = [
+        _lost_to_combined(item)
+        for item in db.query(LostItem).order_by(LostItem.created_at.desc()).limit(5).all()
+    ]
+    recent_found = [
+        _found_to_combined(item)
+        for item in db.query(FoundItem).order_by(FoundItem.created_at.desc()).limit(5).all()
+    ]
+    recent_reports = sorted(
+        recent_lost + recent_found, key=lambda r: r.created_at, reverse=True
+    )[:6]
+
+    return DashboardStatsResponse(
+        total_lost_reports=total_lost,
+        total_found_reports=total_found,
+        total_ai_matches=total_matches,
+        total_recovered_items=total_recovered,
+        category_distribution=category_distribution,
+        activity_over_time=activity_over_time,
+        recent_reports=recent_reports,
+    )

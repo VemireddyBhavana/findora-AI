@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
 import { useSystemStatus } from '../hooks/useSystemStatus';
+import { notificationService } from '../services/notificationService';
+import { useAuth } from '../context/AuthContext';
 
 const ROUTE_META = {
   '/app/overview': { title: 'Dashboard Overview', breadcrumb: 'Overview' },
@@ -24,8 +26,27 @@ const ROUTE_META = {
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const location = useLocation();
   const { health, aiStatus, refresh } = useSystemStatus();
+  const { isAuthenticated } = useAuth();
+
+  const refreshUnreadCount = useCallback(async () => {
+    if (!isAuthenticated) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const data = await notificationService.listNotifications();
+      setUnreadCount(data.unread_count || 0);
+    } catch {
+      setUnreadCount(0);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    refreshUnreadCount();
+  }, [refreshUnreadCount]);
 
   const meta = ROUTE_META[location.pathname] || {
     title: 'Findora AI Workspace',
@@ -48,10 +69,18 @@ export default function AppLayout() {
           onOpenMobileMenu={() => setMobileOpen(true)}
           backendHealthy={health.connected}
           backendChecking={health.loading}
+          unreadCount={unreadCount}
         />
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet context={{ health, aiStatus, refreshSystemStatus: refresh }} />
+          <Outlet
+            context={{
+              health,
+              aiStatus,
+              refreshSystemStatus: refresh,
+              refreshUnreadCount,
+            }}
+          />
         </main>
       </div>
     </div>

@@ -1,43 +1,89 @@
-import React from 'react';
-import { Inbox, QrCode, ShieldAlert } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Inbox, QrCode, RefreshCw, ShieldCheck } from 'lucide-react';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
+import Button from '../components/Button';
 import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import LoadingSpinner from '../components/LoadingSpinner';
+import { adminService } from '../services/adminService';
+import { extractApiError } from '../services/api';
 
 export default function AdminDashboardPage() {
-  // Real claims, collection codes, and reports will load from Phase 3/5 admin endpoints.
-  const pendingClaims = [];
-  const reports = [];
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadAdminStats = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await adminService.getStats();
+      setStats(data);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to fetch administrator statistics.'));
+      setStats(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAdminStats();
+  }, [loadAdminStats]);
+
+  if (loading) {
+    return <LoadingSpinner label="Loading administrator metrics..." />;
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        title="Administrator Endpoint Error"
+        message={error}
+        onRetry={loadAdminStats}
+      />
+    );
+  }
+
+  const statCards = [
+    { label: 'Total Users', value: stats?.total_users ?? '—' },
+    {
+      label: 'Total Reports',
+      value:
+        stats !== null
+          ? stats.total_lost_reports + stats.total_found_reports
+          : '—',
+    },
+    { label: 'Total AI Matches', value: stats?.total_matches ?? '—' },
+    { label: 'Approved Recoveries', value: stats?.total_recoveries ?? '—' },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-5 py-3.5 text-xs text-amber-950">
-        <div className="flex items-start gap-2.5">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-5 py-3.5 text-xs text-[#0F172A]">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#4F46E5]" />
           <p>
-            <strong>Pending Backend Authorization (Phase 3/5):</strong> Admin
-            access control, ownership claim approvals, single-use collection codes,
-            and QR verification must be validated strictly by the backend. No
-            frontend-only approvals or fake codes are generated here.
+            <strong>Administrator Console:</strong> Authenticated admin metrics
+            loaded from SQLite. Claim approvals and QR recovery tokens activate in
+            Phase 5.
           </p>
         </div>
+        <Button variant="outline" size="sm" icon={RefreshCw} onClick={loadAdminStats}>
+          Refresh
+        </Button>
       </div>
 
       {/* Overview Stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { label: 'Pending Claims', value: '—', note: 'Awaiting data (Phase 5 API)' },
-          { label: 'Awaiting Collection', value: '—', note: 'Awaiting data (RecoveryAgent)' },
-          { label: 'Approved Recoveries', value: '—', note: 'Awaiting data (Phase 5 API)' },
-          { label: 'Total Reports', value: '—', note: 'Awaiting data (Phase 3 API)' },
-        ].map((stat) => (
+        {statCards.map((stat) => (
           <div
             key={stat.label}
             className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm"
           >
             <p className="text-xs font-medium text-[#64748B]">{stat.label}</p>
             <p className="mt-2 text-2xl font-bold text-[#0F172A]">{stat.value}</p>
-            <p className="mt-1 text-[11px] text-[#64748B]">{stat.note}</p>
           </div>
         ))}
       </div>
@@ -47,19 +93,17 @@ export default function AdminDashboardPage() {
         <Card
           className="lg:col-span-2"
           title="Pending Ownership Claims"
-          subtitle="Claims awaiting admin verification review"
-          action={<Badge variant="warning">Pending Backend</Badge>}
+          subtitle="VerificationAgent claims awaiting admin decision"
+          action={<Badge variant="warning">Pending Phase 5</Badge>}
         >
-          {pendingClaims.length === 0 && (
-            <EmptyState
-              icon={Inbox}
-              title="No Pending Ownership Claims"
-              description="Verified claim submissions and VerificationAgent assessments will appear here for authorized administrator approval or rejection in Phase 5."
-            />
-          )}
+          <EmptyState
+            icon={Inbox}
+            title="No Pending Ownership Claims"
+            description="Claim verification and approval workflows will appear here in Phase 5."
+          />
         </Card>
 
-        {/* Secure Item Collection & QR Code Display Area */}
+        {/* Secure Item Collection */}
         <Card
           title="Secure Item Collection"
           subtitle="Single-use handover code & QR pass"
@@ -71,8 +115,8 @@ export default function AdminDashboardPage() {
               No Active Collection Token
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-[#64748B]">
-              Single-use collection codes and QR codes are issued exclusively by
-              RecoveryAgent after backend claim approval in Phase 5.
+              Single-use collection codes and QR passes are issued by RecoveryAgent
+              after claim approval in Phase 5.
             </p>
           </div>
         </Card>
@@ -80,16 +124,52 @@ export default function AdminDashboardPage() {
 
       {/* Report Management Table */}
       <Card
-        title="Report Management"
-        subtitle="Persisted lost and found reports from SQLite"
-        action={<Badge variant="warning">Pending Backend</Badge>}
+        title="Recent Database Reports"
+        subtitle="Real lost and found records stored in SQLite"
       >
-        {reports.length === 0 && (
+        {!stats?.recent_reports?.length ? (
           <EmptyState
             icon={Inbox}
             title="No Database Reports Yet"
-            description="All real lost and found reports will appear in this table once Phase 3 database persistence is active."
+            description="All real lost and found reports submitted by users will appear in this management table."
           />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E2E8F0] text-[#64748B]">
+                <tr>
+                  <th className="py-2.5 pr-4 font-semibold">ID</th>
+                  <th className="py-2.5 pr-4 font-semibold">Item</th>
+                  <th className="py-2.5 pr-4 font-semibold">Type</th>
+                  <th className="py-2.5 pr-4 font-semibold">Category</th>
+                  <th className="py-2.5 pr-4 font-semibold">Location</th>
+                  <th className="py-2.5 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {stats.recent_reports.map((item) => (
+                  <tr key={item.report_key}>
+                    <td className="py-3 pr-4 font-mono text-[11px] text-[#64748B]">
+                      {item.report_key}
+                    </td>
+                    <td className="py-3 pr-4 font-semibold text-[#0F172A]">
+                      {item.item_name}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Badge variant={item.type === 'lost' ? 'warning' : 'success'}>
+                        {item.type}
+                      </Badge>
+                    </td>
+                    <td className="py-3 pr-4 text-[#64748B]">{item.category}</td>
+                    <td className="py-3 pr-4 text-[#64748B]">{item.location}</td>
+                    <td className="py-3">
+                      <Badge variant="primary">{item.status}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
     </div>

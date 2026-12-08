@@ -1,6 +1,8 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthPreviewProvider, ToastProvider } from './context';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AuthProvider, ToastProvider, useAuth } from './context';
+import LoadingSpinner from './components/LoadingSpinner';
+import ErrorState from './components/ErrorState';
 import AppLayout from './layouts/AppLayout';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
@@ -20,10 +22,43 @@ import SettingsPage from './pages/SettingsPage';
 import HelpPage from './pages/HelpPage';
 import ProfilePage from './pages/ProfilePage';
 
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC]">
+        <LoadingSpinner label="Verifying session..." />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return children;
+}
+
+function AdminRoute({ children }) {
+  const { isAdmin, loading } = useAuth();
+  if (loading) return <LoadingSpinner label="Checking permissions..." />;
+  if (!isAdmin) {
+    return (
+      <ErrorState
+        title="Administrator Access Required (HTTP 403)"
+        message="This area is restricted to authorized administrators. Normal user accounts cannot access admin statistics or report management."
+      />
+    );
+  }
+  return children;
+}
+
 export default function App() {
   return (
     <ToastProvider>
-      <AuthPreviewProvider>
+      <AuthProvider>
         <BrowserRouter>
           <Routes>
             {/* Public Routes */}
@@ -31,8 +66,15 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
 
-            {/* Workspace Routes */}
-            <Route path="/app" element={<AppLayout />}>
+            {/* Protected Workspace Routes */}
+            <Route
+              path="/app"
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
+              }
+            >
               <Route index element={<Navigate to="overview" replace />} />
               <Route path="overview" element={<DashboardPage />} />
               <Route path="report-lost" element={<ReportLostPage />} />
@@ -44,7 +86,14 @@ export default function App() {
               <Route path="detective" element={<AiDetectivePage />} />
               <Route path="my-reports" element={<MyReportsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
-              <Route path="admin" element={<AdminDashboardPage />} />
+              <Route
+                path="admin"
+                element={
+                  <AdminRoute>
+                    <AdminDashboardPage />
+                  </AdminRoute>
+                }
+              />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="help" element={<HelpPage />} />
               <Route path="profile" element={<ProfilePage />} />
@@ -54,7 +103,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-      </AuthPreviewProvider>
+      </AuthProvider>
     </ToastProvider>
   );
 }

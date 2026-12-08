@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.database import init_db
-from app.routes import health
+from app.routes import admin, auth, dashboard, health, notifications, reports
 
 
 @asynccontextmanager
@@ -56,3 +56,8 @@ def read_root():
 
 
 app.include_router(health.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")
+app.include_router(reports.router, prefix="/api")
+app.include_router(dashboard.router, prefix="/api")
+app.include_router(notifications.router, prefix="/api")
+app.include_router(admin.router, prefix="/api")

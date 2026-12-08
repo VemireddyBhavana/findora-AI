@@ -2,7 +2,7 @@
 
 This document defines the REST API contracts expected by the Phase 2 frontend services (`frontend/src/services/`).
 
-> **Note:** Only `GET /`, `GET /api/health`, and `GET /api/ai/status` are active in Phase 1/2. All routes below are planned for Phase 3/4 backend implementation.
+> **Status:** System, Authentication, Reports CRUD, Combined Search, Dashboard Stats, Notifications, and Admin Stats endpoints are active in Phase 3. AI Matching, Verification, Recovery QR, and Chatbot endpoints are scheduled for Phase 4/5.
 
 ---
 
@@ -34,10 +34,10 @@ This document defines the REST API contracts expected by the Phase 2 frontend se
 - `POST /api/reports/found` (`multipart/form-data`)
   - Fields: `item_name, category, description, found_location, date_found, time_found, condition, storage_location, confidential_details, image?`
   - **Security:** `confidential_details` must never be returned in public `GET /api/reports` responses.
-- `GET /api/reports` — Public listings with query filters (`type, category, location, date, status, q`).
-- `GET /api/reports/mine` — Current user's lost and found reports.
-- `PATCH /api/reports/{report_id}` — Update owned report.
-- `DELETE /api/reports/{report_id}` — Delete/close owned report.
+- `GET /api/reports` — Public listings with query filters (`item_type, q, category, location, date_from, date_to, status, sort, page, page_size`).
+- `GET /api/reports/me` — Current user's lost and found reports (`GET /api/reports/lost` and `GET /api/reports/found` also available).
+- `PATCH /api/reports/lost/{report_id}` / `PATCH /api/reports/found/{report_id}` — Update owned report.
+- `DELETE /api/reports/lost/{report_id}` / `DELETE /api/reports/found/{report_id}` — Delete owned report.
 
 ---
 
@@ -71,7 +71,7 @@ This document defines the REST API contracts expected by the Phase 2 frontend se
 
 - `GET /api/notifications` — List user notifications (`match`, `verification`, `approval`, `rejection`, `collection`, `recovered`).
 - `PATCH /api/notifications/{notification_id}/read`
-- `POST /api/notifications/read-all`
+- `PATCH /api/notifications/read-all`
 
 ---
 

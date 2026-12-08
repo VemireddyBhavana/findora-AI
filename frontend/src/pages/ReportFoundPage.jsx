@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Cpu, FilePlus2, Lock, ShieldAlert } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, Cpu, FilePlus2, Lock, ShieldAlert } from 'lucide-react';
 import Card from '../components/Card';
 import Input from '../components/Input';
 import Select from '../components/Select';
@@ -15,6 +16,8 @@ import {
   validateFoundReport,
 } from '../utils';
 import { useToast } from '../context/ToastContext';
+import { extractApiError, resolveMediaUrl } from '../services/api';
+import { reportService } from '../services/reportService';
 
 const INITIAL_VALUES = {
   itemName: '',
@@ -29,11 +32,11 @@ const INITIAL_VALUES = {
 };
 
 const AI_ANALYSIS_SLOTS = [
-  { label: 'Detected Item Category', value: 'Pending Gemini Vision API' },
-  { label: 'Detected Colour', value: 'Pending Gemini Vision API' },
-  { label: 'Visible Brand', value: 'Pending Gemini Vision API' },
-  { label: 'Material', value: 'Pending Gemini Vision API' },
-  { label: 'Distinguishing Characteristics', value: 'Pending Gemini Vision API' },
+  { label: 'Detected Item Category', value: 'Pending Phase 4 VisionAgent' },
+  { label: 'Detected Colour', value: 'Pending Phase 4 VisionAgent' },
+  { label: 'Visible Brand', value: 'Pending Phase 4 VisionAgent' },
+  { label: 'Material', value: 'Pending Phase 4 VisionAgent' },
+  { label: 'Distinguishing Characteristics', value: 'Pending Phase 4 VisionAgent' },
 ];
 
 export default function ReportFoundPage() {
@@ -41,7 +44,9 @@ export default function ReportFoundPage() {
   const [values, setValues] = useState(INITIAL_VALUES);
   const [imageFile, setImageFile] = useState(null);
   const [errors, setErrors] = useState({});
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [apiError, setApiError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [savedReport, setSavedReport] = useState(null);
 
   const updateField = (field, value) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -50,8 +55,9 @@ export default function ReportFoundPage() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setApiError('');
     const validationErrors = validateFoundReport(values);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) {
@@ -62,30 +68,60 @@ export default function ReportFoundPage() {
       });
       return;
     }
-    setConfirmModalOpen(true);
+
+    const formData = new FormData();
+    formData.append('item_name', values.itemName.trim());
+    formData.append('category', values.category);
+    formData.append('description', values.description.trim());
+    formData.append('found_location', values.foundLocation.trim());
+    formData.append('date_found', values.dateFound);
+    formData.append('time_found', values.timeFound);
+    formData.append('item_condition', values.condition);
+    formData.append('storage_location', values.storageLocation.trim());
+    formData.append('confidential_details', values.confidentialDetails.trim());
+    if (imageFile) {
+      formData.append('image', imageFile);
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await reportService.createFoundReport(formData);
+      setSavedReport(created);
+      setValues(INITIAL_VALUES);
+      setImageFile(null);
+      addToast({
+        type: 'success',
+        title: 'Found Report Saved',
+        message: `Report FOUND-${created.id} and protected details persisted to SQLite.`,
+      });
+    } catch (err) {
+      const msg = extractApiError(err, 'Failed to submit found report.');
+      setApiError(msg);
+      addToast({ type: 'error', title: 'Submission Failed', message: msg });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
-        <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-          <p>
-            <strong>Phase 2 Frontend Validation Ready:</strong> Backend persistence (
-            <code>POST /api/reports/found</code>) and live Gemini Vision extraction are
-            scheduled for Phase 3. No fake AI analysis is generated.
-          </p>
-        </div>
-      </div>
-
       <div className="grid gap-6 lg:grid-cols-3">
         <Card
           className="lg:col-span-2"
           title="Report a Found Item"
-          subtitle="Log public item details and separate confidential verification traits."
+          subtitle="Public item details and confidential verification traits are stored in separate SQLite tables."
           action={<Badge variant="success">Found Report Form</Badge>}
         >
           <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+            {apiError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-[#EF4444]"
+              >
+                {apiError}
+              </div>
+            )}
+
             <div className="grid gap-5 sm:grid-cols-2">
               <Input
                 label="Item Name"
@@ -176,7 +212,7 @@ export default function ReportFoundPage() {
               label="Item Image"
               file={imageFile}
               onChange={setImageFile}
-              helperText="Upload a clear photo for Phase 3 Gemini Vision analysis (JPG, JPEG, PNG, WEBP, max 5 MB)."
+              helperText="Stored securely with EXIF/GPS metadata stripped (JPG, JPEG, PNG, WEBP, max 5 MB)."
             />
 
             {/* Confidential Ownership Details Section */}
@@ -190,13 +226,11 @@ export default function ReportFoundPage() {
                     Confidential Ownership Verification Details
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-[#64748B]">
-                    These details are strictly confidential, will{' '}
+                    These details are stored in a protected table,{' '}
                     <strong className="text-[#0F172A]">
                       never appear in public listings
                     </strong>
-                    , and will only be used by the Verification Agent to test
-                    claimants (e.g., hidden identifying marks, wallet inner lining,
-                    distinctive scratches, engraved initials, or non-public contents).
+                    , and are reserved for ownership verification.
                   </p>
                 </div>
               </div>
@@ -218,16 +252,23 @@ export default function ReportFoundPage() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={submitting}
                 onClick={() => {
                   setValues(INITIAL_VALUES);
                   setImageFile(null);
                   setErrors({});
+                  setApiError('');
                 }}
               >
                 Reset Form
               </Button>
-              <Button type="submit" variant="primary" icon={FilePlus2}>
-                Review &amp; Submit Found Report
+              <Button
+                type="submit"
+                variant="primary"
+                icon={FilePlus2}
+                loading={submitting}
+              >
+                Submit Found Report
               </Button>
             </div>
           </form>
@@ -238,15 +279,15 @@ export default function ReportFoundPage() {
           <Card
             title="AI Image Analysis"
             subtitle="VisionAgent multimodal output"
-            action={<StatusIndicator status="pending" label="Pending Integration" />}
+            action={<StatusIndicator status="pending" label="Pending Phase 4" />}
           >
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 text-xs text-[#0F172A]">
               <div className="flex items-start gap-2">
                 <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" />
                 <span>
                   {imageFile
-                    ? `Image "${imageFile.name}" staged locally. Real Gemini Vision extraction will run automatically after Phase 3 upload APIs are connected.`
-                    : 'Upload an image on the left to prepare it for VisionAgent extraction. No simulated detections are shown.'}
+                    ? `Image "${imageFile.name}" will be uploaded and EXIF-stripped on submit. Gemini Vision extraction connects in Phase 4.`
+                    : 'Upload an image on the left to store it with the report. Automated VisionAgent extraction activates in Phase 4.'}
                 </span>
               </div>
             </div>
@@ -272,8 +313,9 @@ export default function ReportFoundPage() {
             <div className="flex items-start gap-2.5 text-xs leading-relaxed text-[#64748B]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#6D28D9]" />
               <p>
-                Keep serial numbers, card digits, and hidden marks inside the
-                confidential box so claimants must prove true ownership.
+                Uploaded images automatically have EXIF and GPS metadata stripped
+                before saving to disk. Confidential notes never leave the private
+                database table.
               </p>
             </div>
           </Card>
@@ -281,54 +323,70 @@ export default function ReportFoundPage() {
       </div>
 
       <Modal
-        isOpen={confirmModalOpen}
-        onClose={() => setConfirmModalOpen(false)}
-        title="Found Report Validation Complete"
-        subtitle="Preview of public vs confidential payload split"
+        isOpen={Boolean(savedReport)}
+        onClose={() => setSavedReport(null)}
+        title="Found Report Persisted"
+        subtitle={savedReport ? `Saved Record ID: FOUND-${savedReport.id}` : ''}
         footer={
-          <Button variant="primary" onClick={() => setConfirmModalOpen(false)}>
-            Close Preview
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setSavedReport(null)}>
+              Submit Another
+            </Button>
+            <Link to="/app/my-reports">
+              <Button variant="primary">View My Reports</Button>
+            </Link>
+          </>
         }
       >
-        <div className="space-y-4">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-            <strong>Backend Submission Pending:</strong> Client-side validation passed,
-            but no database record was created (`POST /api/reports/found` belongs to
-            Phase 3).
-          </div>
+        {savedReport && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span>
+                Found report <strong>FOUND-{savedReport.id}</strong> is saved in
+                SQLite with confidential verification traits isolated from public
+                listings.
+              </span>
+            </div>
 
-          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs space-y-2">
-            <p>
-              <strong className="text-[#64748B]">Public Title:</strong>{' '}
-              <span className="font-semibold text-[#0F172A]">{values.itemName}</span>
-            </p>
-            <p>
-              <strong className="text-[#64748B]">Category &amp; Condition:</strong>{' '}
-              <span className="font-semibold text-[#0F172A]">
-                {values.category} • {values.condition}
-              </span>
-            </p>
-            <p>
-              <strong className="text-[#64748B]">Found At:</strong>{' '}
-              <span className="font-semibold text-[#0F172A]">
-                {values.foundLocation} ({values.dateFound} {values.timeFound})
-              </span>
-            </p>
-            <p>
-              <strong className="text-[#64748B]">Storage Desk:</strong>{' '}
-              <span className="font-semibold text-[#0F172A]">
-                {values.storageLocation}
-              </span>
-            </p>
-            <p>
-              <strong className="text-[#64748B]">Confidential Verification Notes:</strong>{' '}
-              <span className="font-semibold text-[#6D28D9]">
-                Captured securely (masked from public listings)
-              </span>
-            </p>
+            {savedReport.image_url && (
+              <div className="flex h-40 items-center justify-center rounded-xl border border-[#E2E8F0] bg-slate-100">
+                <img
+                  src={resolveMediaUrl(savedReport.image_url)}
+                  alt={savedReport.item_name}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            )}
+
+            <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs">
+              <p>
+                <strong className="text-[#64748B]">Public Title:</strong>{' '}
+                <span className="font-semibold text-[#0F172A]">
+                  {savedReport.item_name}
+                </span>
+              </p>
+              <p>
+                <strong className="text-[#64748B]">Category &amp; Condition:</strong>{' '}
+                <span className="font-semibold text-[#0F172A]">
+                  {savedReport.category} • {savedReport.item_condition}
+                </span>
+              </p>
+              <p>
+                <strong className="text-[#64748B]">Found At:</strong>{' '}
+                <span className="font-semibold text-[#0F172A]">
+                  {savedReport.found_location} ({savedReport.date_found})
+                </span>
+              </p>
+              <p>
+                <strong className="text-[#64748B]">Storage Desk:</strong>{' '}
+                <span className="font-semibold text-[#0F172A]">
+                  {savedReport.storage_location}
+                </span>
+              </p>
+            </div>
           </div>
-        </div>
+        )}
       </Modal>
     </div>
   );

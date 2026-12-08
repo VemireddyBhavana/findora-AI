@@ -1,43 +1,109 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit3, FolderKanban, Sparkles, Trash2 } from 'lucide-react';
+import { Edit3, FolderKanban, Package, Sparkles, Trash2 } from 'lucide-react';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
 import Input from '../components/Input';
+import LoadingSpinner from '../components/LoadingSpinner';
 import Modal from '../components/Modal';
 import Textarea from '../components/Textarea';
 import { REPORT_STATUSES } from '../utils';
 import { useToast } from '../context/ToastContext';
+import { reportService } from '../services/reportService';
+import { extractApiError, resolveMediaUrl } from '../services/api';
 
 export default function MyReportsPage() {
   const { addToast } = useToast();
   const [activeTab, setActiveTab] = useState('lost'); // lost | found
-  // Real user reports will load from GET /api/reports/mine in Phase 3.
-  const reports = [];
+  const [reports, setReports] = useState({ lost_reports: [], found_reports: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [editingReport, setEditingReport] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [deletingReport, setDeletingReport] = useState(null);
 
-  const visibleReports = reports.filter((r) => r.type === activeTab);
+  const loadReports = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await reportService.getMyReports();
+      setReports(data);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to load your reports.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const handleSaveEdit = (e) => {
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
+  const visibleReports =
+    activeTab === 'lost' ? reports.lost_reports : reports.found_reports;
+
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
-    addToast({
-      type: 'warning',
-      title: 'Backend Update Pending (Phase 3)',
-      message: 'Database updates require Phase 3 (`PATCH /api/reports/:id`).',
-    });
-    setEditingReport(null);
+    if (!editingReport) return;
+
+    setSavingEdit(true);
+    try {
+      if (editingReport.type === 'lost') {
+        await reportService.updateLostReport(editingReport.id, {
+          item_name: editingReport.item_name,
+          last_seen_location: editingReport.locationField,
+          description: editingReport.description,
+        });
+      } else {
+        await reportService.updateFoundReport(editingReport.id, {
+          item_name: editingReport.item_name,
+          found_location: editingReport.locationField,
+          description: editingReport.description,
+        });
+      }
+      addToast({
+        type: 'success',
+        title: 'Report Updated',
+        message: 'Changes persisted to SQLite.',
+      });
+      setEditingReport(null);
+      await loadReports();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: extractApiError(err),
+      });
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
-  const handleConfirmDelete = () => {
-    addToast({
-      type: 'warning',
-      title: 'Backend Delete Pending (Phase 3)',
-      message: 'Report deletion requires Phase 3 (`DELETE /api/reports/:id`).',
-    });
+  const handleConfirmDelete = async () => {
+    if (!deletingReport) return;
+    try {
+      if (deletingReport.type === 'lost') {
+        await reportService.deleteLostReport(deletingReport.id);
+      } else {
+        await reportService.deleteFoundReport(deletingReport.id);
+      }
+      addToast({
+        type: 'success',
+        title: 'Report Deleted',
+        message: 'The report was removed from SQLite.',
+      });
+      await loadReports();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Delete Failed',
+        message: extractApiError(err),
+      });
+    }
   };
 
   return (
@@ -53,7 +119,7 @@ export default function MyReportsPage() {
                 : 'text-[#64748B] hover:bg-slate-50'
             }`}
           >
-            My Lost Reports ({reports.filter((r) => r.type === 'lost').length})
+            My Lost Reports ({reports.lost_reports.length})
           </button>
           <button
             type="button"
@@ -64,9 +130,8 @@ export default function MyReportsPage() {
                 : 'text-[#64748B] hover:bg-slate-50'
             }`}
           >
-            My Found Reports ({reports.filter((r) => r.type === 'found').length})
+            My Found Reports ({reports.found_reports.length})
           </button>
-          <Badge variant="warning">Pending Backend — Phase 3</Badge>
         </div>
 
         <Link to={activeTab === 'lost' ? '/app/report-lost' : '/app/report-found'}>
@@ -76,28 +141,19 @@ export default function MyReportsPage() {
         </Link>
       </div>
 
-      {/* Recovery Lifecycle Stages Reference */}
-      <Card
-        title="Report Lifecycle Stages"
-        subtitle="Status progression tracked automatically from report submission to recovery"
-      >
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-          {REPORT_STATUSES.map((st) => (
-            <div
-              key={st}
-              className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-2 text-center text-[11px] font-medium text-[#64748B]"
-            >
-              {st}
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {visibleReports.length === 0 ? (
+      {loading ? (
+        <LoadingSpinner label="Loading your reports..." />
+      ) : error ? (
+        <ErrorState
+          title="Could Not Load Your Reports"
+          message={error}
+          onRetry={loadReports}
+        />
+      ) : visibleReports.length === 0 ? (
         <EmptyState
           icon={FolderKanban}
           title={`No ${activeTab === 'lost' ? 'Lost' : 'Found'} Reports Found`}
-          description="No reports exist in your account yet. Real user-submitted reports, status timelines, edit/delete actions, and associated matches will load here once Phase 3 report APIs are implemented."
+          description="You haven't submitted any reports in this category yet."
           action={
             <Link to={activeTab === 'lost' ? '/app/report-lost' : '/app/report-found'}>
               <Button variant="primary" size="sm">
@@ -110,16 +166,45 @@ export default function MyReportsPage() {
         <div className="space-y-4">
           {visibleReports.map((report) => {
             const currentStepIdx = Math.max(0, REPORT_STATUSES.indexOf(report.status));
+            const location =
+              report.type === 'lost'
+                ? report.last_seen_location
+                : report.found_location;
+            const imgSrc = resolveMediaUrl(report.image_url);
+            const code = `${report.type.toUpperCase()}-${report.id}`;
+
             return (
               <Card
-                key={report.id}
-                title={report.name}
-                subtitle={`${report.id} • ${report.category} • ${report.location}`}
+                key={code}
+                title={report.item_name}
+                subtitle={`${code} • ${report.category} • ${location}`}
                 action={<Badge variant="primary">{report.status}</Badge>}
               >
-                <p className="text-xs leading-relaxed text-[#64748B]">
-                  {report.description}
-                </p>
+                <div className="flex flex-col gap-4 sm:flex-row">
+                  <div className="flex h-24 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E8F0] bg-slate-100 sm:w-28">
+                    {imgSrc ? (
+                      <img
+                        src={imgSrc}
+                        alt={report.item_name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Package className="h-6 w-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <p className="text-xs leading-relaxed text-[#64748B]">
+                      {report.description}
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">
+                      Submitted:{' '}
+                      <strong className="text-[#0F172A]">
+                        {new Date(report.created_at).toLocaleString()}
+                      </strong>{' '}
+                      • Matches: <strong className="text-[#0F172A]">{report.match_count}</strong>
+                    </p>
+                  </div>
+                </div>
 
                 <div className="mt-5 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
                   {REPORT_STATUSES.map((st, idx) => (
@@ -142,7 +227,7 @@ export default function MyReportsPage() {
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6D28D9] hover:underline"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    View Associated Matches
+                    Associated Matches ({report.match_count})
                   </Link>
 
                   <div className="flex gap-2">
@@ -150,7 +235,12 @@ export default function MyReportsPage() {
                       variant="outline"
                       size="sm"
                       icon={Edit3}
-                      onClick={() => setEditingReport({ ...report })}
+                      onClick={() =>
+                        setEditingReport({
+                          ...report,
+                          locationField: location,
+                        })
+                      }
                     >
                       Edit
                     </Button>
@@ -175,23 +265,30 @@ export default function MyReportsPage() {
         isOpen={Boolean(editingReport)}
         onClose={() => setEditingReport(null)}
         title="Edit Report"
-        subtitle="Requires Phase 3 backend persistence"
+        subtitle={
+          editingReport
+            ? `Updating ${editingReport.type.toUpperCase()}-${editingReport.id}`
+            : ''
+        }
       >
         {editingReport && (
           <form onSubmit={handleSaveEdit} className="space-y-4">
             <Input
               label="Item Name"
-              value={editingReport.name}
+              value={editingReport.item_name}
               onChange={(e) =>
-                setEditingReport((prev) => ({ ...prev, name: e.target.value }))
+                setEditingReport((prev) => ({ ...prev, item_name: e.target.value }))
               }
               required
             />
             <Input
               label="Location"
-              value={editingReport.location}
+              value={editingReport.locationField}
               onChange={(e) =>
-                setEditingReport((prev) => ({ ...prev, location: e.target.value }))
+                setEditingReport((prev) => ({
+                  ...prev,
+                  locationField: e.target.value,
+                }))
               }
               required
             />
@@ -210,7 +307,7 @@ export default function MyReportsPage() {
               <Button variant="outline" onClick={() => setEditingReport(null)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary">
+              <Button type="submit" variant="primary" loading={savingEdit}>
                 Save Changes
               </Button>
             </div>
@@ -224,8 +321,8 @@ export default function MyReportsPage() {
         onConfirm={handleConfirmDelete}
         title="Delete Report?"
         variant="danger"
-        confirmLabel="Confirm Delete"
-        description={`Deleting "${deletingReport?.name || ''}" requires Phase 3 backend integration.`}
+        confirmLabel="Delete Report"
+        description={`This will permanently delete "${deletingReport?.item_name || ''}" and any attached image from SQLite.`}
       />
     </div>
   );

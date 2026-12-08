@@ -2,19 +2,26 @@ import React from 'react';
 import { Calendar, Eye, MapPin, Package } from 'lucide-react';
 import Badge from './Badge';
 import Button from './Button';
+import { resolveMediaUrl } from '../services/api';
 
 export default function ItemCard({ item, view = 'grid', onViewDetails }) {
   const isLost = item.type === 'lost';
   const typeBadge = isLost ? 'warning' : 'success';
+  const title = item.item_name || item.name;
+  const location = item.location || item.last_seen_location || item.found_location;
+  const date = item.event_date || item.date_lost || item.date_found || item.date;
+  const time = item.event_time || item.time_lost || item.time_found || item.time;
+  const imageSrc = resolveMediaUrl(item.image_url || item.imageUrl);
+  const displayId = item.report_key || `#${item.id}`;
 
   if (view === 'list') {
     return (
       <div className="flex flex-col gap-4 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm transition hover:shadow-md sm:flex-row sm:items-center">
-        <div className="flex h-20 w-full shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[#64748B] sm:w-24">
-          {item.imageUrl ? (
+        <div className="flex h-20 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 text-[#64748B] sm:w-24">
+          {imageSrc ? (
             <img
-              src={item.imageUrl}
-              alt={item.name}
+              src={imageSrc}
+              alt={title}
               className="h-full w-full rounded-xl object-cover"
             />
           ) : (
@@ -29,17 +36,17 @@ export default function ItemCard({ item, view = 'grid', onViewDetails }) {
             <Badge variant="primary">{item.status}</Badge>
           </div>
           <h3 className="mt-1.5 truncate text-base font-semibold text-[#0F172A]">
-            {item.name}
+            {title}
           </h3>
           <p className="mt-1 line-clamp-2 text-xs text-[#64748B]">{item.description}</p>
           <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-[#64748B]">
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5 text-[#6D28D9]" />
-              {item.location}
+              {location}
             </span>
             <span className="inline-flex items-center gap-1">
               <Calendar className="h-3.5 w-3.5 text-[#4F46E5]" />
-              {item.date}
+              {date}
             </span>
           </div>
         </div>
@@ -61,10 +68,10 @@ export default function ItemCard({ item, view = 'grid', onViewDetails }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm transition hover:shadow-md">
       <div className="relative flex h-40 items-center justify-center bg-slate-100">
-        {item.imageUrl ? (
+        {imageSrc ? (
           <img
-            src={item.imageUrl}
-            alt={item.name}
+            src={imageSrc}
+            alt={title}
             className="h-full w-full object-cover"
           />
         ) : (
@@ -84,9 +91,9 @@ export default function ItemCard({ item, view = 'grid', onViewDetails }) {
           <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6D28D9]">
             {item.status}
           </span>
-          <span className="text-[11px] text-[#64748B]">{item.id}</span>
+          <span className="text-[11px] text-[#64748B]">{displayId}</span>
         </div>
-        <h3 className="mt-1.5 text-base font-semibold text-[#0F172A]">{item.name}</h3>
+        <h3 className="mt-1.5 text-base font-semibold text-[#0F172A]">{title}</h3>
         <p className="mt-1.5 line-clamp-2 flex-1 text-xs leading-relaxed text-[#64748B]">
           {item.description}
         </p>
@@ -94,12 +101,12 @@ export default function ItemCard({ item, view = 'grid', onViewDetails }) {
         <div className="mt-4 space-y-1.5 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B]">
           <div className="flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#6D28D9]" />
-            <span className="truncate">{item.location}</span>
+            <span className="truncate">{location}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <Calendar className="h-3.5 w-3.5 shrink-0 text-[#4F46E5]" />
             <span>
-              {item.date} {item.time ? `• ${item.time}` : ''}
+              {date} {time ? `• ${time}` : ''}
             </span>
           </div>
         </div>

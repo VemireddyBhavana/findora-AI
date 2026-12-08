@@ -1,6 +1,14 @@
-export { default as apiClient, API_BASE_URL, systemApi } from './api';
+export {
+  default as apiClient,
+  API_BASE_URL,
+  extractApiError,
+  resolveMediaUrl,
+  systemApi,
+} from './api';
 export { authService } from './authService';
 export { reportService } from './reportService';
+export { dashboardService } from './dashboardService';
+export { adminService } from './adminService';
 export { matchService } from './matchService';
 export { agentService } from './agentService';
 export { verificationService } from './verificationService';

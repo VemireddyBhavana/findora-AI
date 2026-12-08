@@ -1,6 +1,5 @@
 import apiClient from './api';
 
-// Phase 3 in-app notifications API interface.
 export const notificationService = {
   listNotifications: async () => {
     const { data } = await apiClient.get('/api/notifications');
@@ -11,7 +10,7 @@ export const notificationService = {
     return data;
   },
   markAllAsRead: async () => {
-    const { data } = await apiClient.post('/api/notifications/read-all');
+    const { data } = await apiClient.patch('/api/notifications/read-all');
     return data;
   },
 };

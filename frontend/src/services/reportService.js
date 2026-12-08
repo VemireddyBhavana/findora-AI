@@ -1,6 +1,5 @@
 import apiClient from './api';
 
-// Phase 3 report management API interface.
 export const reportService = {
   createLostReport: async (formData) => {
     const { data } = await apiClient.post('/api/reports/lost', formData, {
@@ -18,16 +17,32 @@ export const reportService = {
     const { data } = await apiClient.get('/api/reports', { params });
     return data;
   },
+  getLostReport: async (reportId) => {
+    const { data } = await apiClient.get(`/api/reports/lost/${reportId}`);
+    return data;
+  },
+  getFoundReport: async (reportId) => {
+    const { data } = await apiClient.get(`/api/reports/found/${reportId}`);
+    return data;
+  },
   getMyReports: async () => {
-    const { data } = await apiClient.get('/api/reports/mine');
+    const { data } = await apiClient.get('/api/reports/me');
     return data;
   },
-  updateReport: async (reportId, payload) => {
-    const { data } = await apiClient.patch(`/api/reports/${reportId}`, payload);
+  updateLostReport: async (reportId, payload) => {
+    const { data } = await apiClient.patch(`/api/reports/lost/${reportId}`, payload);
     return data;
   },
-  deleteReport: async (reportId) => {
-    const { data } = await apiClient.delete(`/api/reports/${reportId}`);
+  updateFoundReport: async (reportId, payload) => {
+    const { data } = await apiClient.patch(`/api/reports/found/${reportId}`, payload);
+    return data;
+  },
+  deleteLostReport: async (reportId) => {
+    const { data } = await apiClient.delete(`/api/reports/lost/${reportId}`);
+    return data;
+  },
+  deleteFoundReport: async (reportId) => {
+    const { data } = await apiClient.delete(`/api/reports/found/${reportId}`);
     return data;
   },
 };

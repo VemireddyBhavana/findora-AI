@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, Menu, Search, UserCircle } from 'lucide-react';
+import { Bell, ChevronRight, LogOut, Menu, Search, UserCircle } from 'lucide-react';
 import StatusIndicator from './StatusIndicator';
-import { useAuthPreview } from '../context/AuthPreviewContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function Navbar({
   title,
@@ -14,13 +14,26 @@ export default function Navbar({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
-  const { isUiPreview } = useAuthPreview();
+  const { user, logout } = useAuth();
 
   const handleSearch = (e) => {
     e.preventDefault();
     const q = searchQuery.trim();
     navigate(q ? `/app/explore?q=${encodeURIComponent(q)}` : '/app/explore');
   };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const initials = (user?.full_name || 'U')
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
@@ -64,7 +77,7 @@ export default function Navbar({
           </div>
         </form>
 
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div className="hidden sm:block">
             <StatusIndicator
               status={
@@ -91,24 +104,42 @@ export default function Navbar({
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#6D28D9]" />
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#6D28D9] px-1 text-[10px] font-bold text-white">
+                {unreadCount}
+              </span>
             )}
           </Link>
 
           <Link
             to="/app/profile"
-            className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pr-3 pl-2 hover:bg-slate-100"
+            className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-1.5 pr-3 pl-1.5 hover:bg-slate-100"
           >
-            <UserCircle className="h-6 w-6 text-[#6D28D9]" />
+            {user ? (
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#6D28D9] text-xs font-bold text-white">
+                {initials}
+              </div>
+            ) : (
+              <UserCircle className="h-6 w-6 text-[#6D28D9]" />
+            )}
             <div className="hidden text-left sm:block">
               <p className="text-xs font-semibold leading-none text-[#0F172A]">
-                {isUiPreview ? 'UI Preview' : 'Guest'}
+                {user?.full_name || 'Account'}
               </p>
-              <p className="mt-0.5 text-[10px] text-[#64748B]">
-                Unauthenticated
+              <p className="mt-0.5 text-[10px] capitalize text-[#64748B]">
+                {user?.role || 'user'}
               </p>
             </div>
           </Link>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign out"
+            title="Sign out"
+            className="rounded-xl border border-[#E2E8F0] p-2 text-[#64748B] hover:bg-red-50 hover:text-[#EF4444]"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </header>

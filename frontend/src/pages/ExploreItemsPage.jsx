@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
@@ -17,7 +17,11 @@ import Badge from '../components/Badge';
 import ItemCard from '../components/ItemCard';
 import Modal from '../components/Modal';
 import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import LoadingSpinner from '../components/LoadingSpinner';
 import { ITEM_CATEGORIES, REPORT_STATUSES } from '../utils';
+import { reportService } from '../services/reportService';
+import { extractApiError, resolveMediaUrl } from '../services/api';
 
 export default function ExploreItemsPage() {
   const [searchParams] = useSearchParams();
@@ -27,41 +31,55 @@ export default function ExploreItemsPage() {
   const [locationFilter, setLocationFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sortOrder, setSortOrder] = useState('newest');
+  const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState('grid');
   const [selectedItem, setSelectedItem] = useState(null);
 
-  // Real items will populate from GET /api/reports in Phase 3; zero dummy listings.
-  const items = useMemo(() => [], []);
+  const [data, setData] = useState({ items: [], total: 0, page: 1, total_pages: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const uniqueLocations = useMemo(
-    () => Array.from(new Set(items.map((item) => item.location))),
-    [items]
-  );
-
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (activeTab !== 'all' && item.type !== activeTab) return false;
-      if (categoryFilter && item.category !== categoryFilter) return false;
-      if (locationFilter && item.location !== locationFilter) return false;
-      if (dateFilter && item.date !== dateFilter) return false;
-      if (statusFilter && item.status !== statusFilter) return false;
-      if (q) {
-        const haystack =
-          `${item.name} ${item.description} ${item.category} ${item.location}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
+  const fetchItems = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = {
+        item_type: activeTab,
+        sort: sortOrder,
+        page,
+        page_size: 12,
+      };
+      if (search.trim()) params.q = search.trim();
+      if (categoryFilter) params.category = categoryFilter;
+      if (locationFilter.trim()) params.location = locationFilter.trim();
+      if (dateFilter) {
+        params.date_from = dateFilter;
+        params.date_to = dateFilter;
       }
-      return true;
-    });
+      if (statusFilter) params.status = statusFilter;
+
+      const res = await reportService.listPublicItems(params);
+      setData(res);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to fetch public items.'));
+    } finally {
+      setLoading(false);
+    }
   }, [
     activeTab,
     categoryFilter,
     dateFilter,
-    items,
     locationFilter,
+    page,
     search,
+    sortOrder,
     statusFilter,
   ]);
+
+  useEffect(() => {
+    fetchItems();
+  }, [fetchItems]);
 
   const clearFilters = () => {
     setSearch('');
@@ -70,24 +88,12 @@ export default function ExploreItemsPage() {
     setLocationFilter('');
     setDateFilter('');
     setStatusFilter('');
+    setSortOrder('newest');
+    setPage(1);
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
-        <div className="flex items-center gap-2">
-          <Badge variant="warning">Pending Backend — Phase 3</Badge>
-          <span>
-            Public item listings will load directly from SQLite via{' '}
-            <code>GET /api/reports</code>. Confidential ownership details are
-            never exposed publicly.
-          </span>
-        </div>
-        <span className="font-semibold text-[#0F172A]">
-          {filteredItems.length} item(s)
-        </span>
-      </div>
-
       {/* Tabs + Search + Filters */}
       <div className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -100,7 +106,10 @@ export default function ExploreItemsPage() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                   activeTab === tab.id
                     ? 'bg-white text-[#6D28D9] shadow-xs'
@@ -112,31 +121,36 @@ export default function ExploreItemsPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="Grid view"
-              className={`rounded-lg border p-2 ${
-                viewMode === 'grid'
-                  ? 'border-[#6D28D9] bg-violet-50 text-[#6D28D9]'
-                  : 'border-[#E2E8F0] text-[#64748B]'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              aria-label="List view"
-              className={`rounded-lg border p-2 ${
-                viewMode === 'list'
-                  ? 'border-[#6D28D9] bg-violet-50 text-[#6D28D9]'
-                  : 'border-[#E2E8F0] text-[#64748B]'
-              }`}
-            >
-              <List className="h-4 w-4" />
-            </button>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold text-[#64748B]">
+              {data.total} item(s)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                className={`rounded-lg border p-2 ${
+                  viewMode === 'grid'
+                    ? 'border-[#6D28D9] bg-violet-50 text-[#6D28D9]'
+                    : 'border-[#E2E8F0] text-[#64748B]'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                className={`rounded-lg border p-2 ${
+                  viewMode === 'list'
+                    ? 'border-[#6D28D9] bg-violet-50 text-[#6D28D9]'
+                    : 'border-[#E2E8F0] text-[#64748B]'
+                }`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -146,7 +160,10 @@ export default function ExploreItemsPage() {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search item name, description, or location..."
               className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 pr-3.5 pl-10 text-xs text-[#0F172A] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
             />
@@ -154,7 +171,10 @@ export default function ExploreItemsPage() {
 
           <select
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
             aria-label="Filter by category"
             className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
           >
@@ -166,23 +186,24 @@ export default function ExploreItemsPage() {
             ))}
           </select>
 
-          <select
+          <input
+            type="text"
             value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
+            onChange={(e) => {
+              setLocationFilter(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Filter by location..."
             aria-label="Filter by location"
             className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
-          >
-            <option value="">All Locations</option>
-            {uniqueLocations.map((loc) => (
-              <option key={loc} value={loc}>
-                {loc}
-              </option>
-            ))}
-          </select>
+          />
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             aria-label="Filter by status"
             className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
           >
@@ -196,15 +217,29 @@ export default function ExploreItemsPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-[#64748B]">
-            <label htmlFor="dateFilter">Date:</label>
-            <input
-              id="dateFilter"
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs text-[#0F172A]"
-            />
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#64748B]">
+            <div className="flex items-center gap-2">
+              <label htmlFor="dateFilter">Date:</label>
+              <input
+                id="dateFilter"
+                type="date"
+                value={dateFilter}
+                onChange={(e) => {
+                  setDateFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs text-[#0F172A]"
+              />
+            </div>
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value)}
+              aria-label="Sort items"
+              className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs text-[#0F172A]"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+            </select>
           </div>
           <Button variant="ghost" size="sm" onClick={clearFilters}>
             Reset Filters
@@ -213,11 +248,19 @@ export default function ExploreItemsPage() {
       </div>
 
       {/* Results */}
-      {filteredItems.length === 0 ? (
+      {loading ? (
+        <LoadingSpinner label="Loading public reports from SQLite..." />
+      ) : error ? (
+        <ErrorState
+          title="Could Not Load Public Reports"
+          message={error}
+          onRetry={fetchItems}
+        />
+      ) : data.items.length === 0 ? (
         <EmptyState
           icon={Compass}
-          title="No Public Items Available Yet"
-          description="No real lost or found item records exist in the database yet. Once Phase 3 report APIs are implemented, submitted public items will be searchable and filterable here."
+          title="No Matching Items Found"
+          description="No real lost or found reports match the current filters."
           action={
             <div className="flex flex-wrap justify-center gap-2.5">
               <Link to="/app/report-lost">
@@ -235,9 +278,9 @@ export default function ExploreItemsPage() {
         />
       ) : viewMode === 'grid' ? (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredItems.map((item) => (
+          {data.items.map((item) => (
             <ItemCard
-              key={item.id}
+              key={item.report_key}
               item={item}
               view="grid"
               onViewDetails={setSelectedItem}
@@ -246,9 +289,9 @@ export default function ExploreItemsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredItems.map((item) => (
+          {data.items.map((item) => (
             <ItemCard
-              key={item.id}
+              key={item.report_key}
               item={item}
               view="list"
               onViewDetails={setSelectedItem}
@@ -257,12 +300,37 @@ export default function ExploreItemsPage() {
         </div>
       )}
 
-      {/* Public Item Details Modal (ready for Phase 3 real item payloads) */}
+      {/* Pagination */}
+      {data.total_pages > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </Button>
+          <span className="text-xs font-medium text-[#64748B]">
+            Page {data.page} of {data.total_pages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= data.total_pages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
+
+      {/* Public Item Details Modal */}
       <Modal
         isOpen={Boolean(selectedItem)}
         onClose={() => setSelectedItem(null)}
-        title={selectedItem?.name || 'Item Details'}
-        subtitle={`Reference ID: ${selectedItem?.id || ''} • Public Listing View`}
+        title={selectedItem?.item_name || 'Item Details'}
+        subtitle={`Reference ID: ${selectedItem?.report_key || ''} • Public Listing View`}
         footer={
           <>
             <Button variant="outline" onClick={() => setSelectedItem(null)}>
@@ -278,11 +346,11 @@ export default function ExploreItemsPage() {
       >
         {selectedItem && (
           <div className="space-y-4">
-            <div className="flex h-44 items-center justify-center rounded-2xl border border-[#E2E8F0] bg-slate-100">
-              {selectedItem.imageUrl ? (
+            <div className="flex h-48 items-center justify-center overflow-hidden rounded-2xl border border-[#E2E8F0] bg-slate-100">
+              {selectedItem.image_url ? (
                 <img
-                  src={selectedItem.imageUrl}
-                  alt={selectedItem.name}
+                  src={resolveMediaUrl(selectedItem.image_url)}
+                  alt={selectedItem.item_name}
                   className="max-h-full max-w-full object-contain"
                 />
               ) : (
@@ -313,8 +381,8 @@ export default function ExploreItemsPage() {
               <div className="flex items-center gap-2 text-[#64748B]">
                 <Calendar className="h-4 w-4 text-[#4F46E5]" />
                 <span>
-                  {selectedItem.date}{' '}
-                  {selectedItem.time ? `at ${selectedItem.time}` : ''}
+                  {selectedItem.event_date}{' '}
+                  {selectedItem.event_time ? `at ${selectedItem.event_time}` : ''}
                 </span>
               </div>
             </div>

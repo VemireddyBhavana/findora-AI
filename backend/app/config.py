@@ -1,6 +1,7 @@
 """Centralized environment and application configuration for Findora AI."""
 
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -21,6 +22,14 @@ class Settings:
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./findora.db").strip()
     UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "uploads").strip()
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173").strip()
+
+    JWT_SECRET_KEY: str = (
+        os.getenv("JWT_SECRET_KEY", "").strip() or secrets.token_urlsafe(32)
+    )
+    JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
+    JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "1440") or "1440")
+    AUTH_COOKIE_NAME: str = "findora_access_token"
+    MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
 
     @property
     def upload_path(self) -> Path:

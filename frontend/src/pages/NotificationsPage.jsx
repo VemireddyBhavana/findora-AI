@@ -1,35 +1,67 @@
-import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { BellOff, CheckCheck } from 'lucide-react';
 import Button from '../components/Button';
-import Badge from '../components/Badge';
 import EmptyState from '../components/EmptyState';
+import ErrorState from '../components/ErrorState';
+import LoadingSpinner from '../components/LoadingSpinner';
 import NotificationCard from '../components/NotificationCard';
+import { notificationService } from '../services/notificationService';
+import { extractApiError } from '../services/api';
+import { useToast } from '../context/ToastContext';
 
 export default function NotificationsPage() {
   const navigate = useNavigate();
-  // Real notifications will load from GET /api/notifications in Phase 5.
-  const [items, setItems] = useState([]);
-  const [filter, setFilter] = useState('all'); // all | unread
+  const { refreshUnreadCount } = useOutletContext();
+  const { addToast } = useToast();
 
-  const unreadCount = useMemo(
-    () => items.filter((n) => !n.read).length,
-    [items]
-  );
+  const [items, setItems] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [filter, setFilter] = useState('all'); // all | unread
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await notificationService.listNotifications();
+      setItems(data.notifications || []);
+      setUnreadCount(data.unread_count || 0);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to load notifications.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
 
   const visibleItems = useMemo(
-    () => (filter === 'unread' ? items.filter((n) => !n.read) : items),
+    () => (filter === 'unread' ? items.filter((n) => !n.is_read) : items),
     [filter, items]
   );
 
-  const markRead = (id) => {
-    setItems((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const markRead = async (id) => {
+    try {
+      await notificationService.markAsRead(id);
+      await loadNotifications();
+      refreshUnreadCount?.();
+    } catch (err) {
+      addToast({ type: 'error', title: 'Error', message: extractApiError(err) });
+    }
   };
 
-  const markAllRead = () => {
-    setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+  const markAllRead = async () => {
+    try {
+      await notificationService.markAllAsRead();
+      await loadNotifications();
+      refreshUnreadCount?.();
+    } catch (err) {
+      addToast({ type: 'error', title: 'Error', message: extractApiError(err) });
+    }
   };
 
   return (
@@ -58,7 +90,6 @@ export default function NotificationsPage() {
           >
             Unread ({unreadCount})
           </button>
-          <Badge variant="warning">Pending Backend — Phase 5</Badge>
         </div>
 
         <Button
@@ -72,20 +103,33 @@ export default function NotificationsPage() {
         </Button>
       </div>
 
-      {visibleItems.length === 0 ? (
+      {loading ? (
+        <LoadingSpinner label="Loading notifications..." />
+      ) : error ? (
+        <ErrorState
+          title="Could Not Load Notifications"
+          message={error}
+          onRetry={loadNotifications}
+        />
+      ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={BellOff}
           title="No Notifications Yet"
-          description="Real alerts for potential matches, ownership verification requests, claim approvals/rejections, collection readiness, and recoveries will appear here once Phase 5 backend notifications are connected."
+          description="Real alerts for potential matches, ownership verification requests, claim approvals/rejections, and collection readiness will appear here automatically in Phase 4 & Phase 5."
         />
       ) : (
         <div className="space-y-3">
           {visibleItems.map((notification) => (
             <NotificationCard
               key={notification.id}
-              notification={notification}
+              notification={{
+                ...notification,
+                type: notification.notification_type,
+                read: notification.is_read,
+                timestamp: new Date(notification.created_at).toLocaleString(),
+              }}
               onMarkRead={markRead}
-              onAction={(n) => navigate(n.actionRoute || '/app/overview')}
+              onAction={() => navigate('/app/overview')}
             />
           ))}
         </div>

@@ -1,7 +1,7 @@
 """SQLAlchemy database configuration, session management, and health check."""
 
 from typing import Generator
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 from app.config import settings
@@ -13,6 +13,16 @@ connect_args = (
 )
 
 engine = create_engine(settings.DATABASE_URL, connect_args=connect_args)
+
+if settings.DATABASE_URL.startswith("sqlite"):
+
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -27,7 +37,9 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Initialize database tables on application startup."""
+    """Initialize all database tables on application startup."""
+    import app.models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
 
 

@@ -1,10 +1,13 @@
 """Secure Google Gemini API client foundation using the official google-genai SDK."""
 
+import time
 from typing import Any, Dict, Optional
 from google import genai
 from google.genai import types
 
 from app.config import settings
+
+STATUS_CACHE_TTL_SECONDS = 300
 
 
 class GeminiService:
@@ -14,6 +17,7 @@ class GeminiService:
         self._api_key = settings.GEMINI_API_KEY
         self._model = settings.GEMINI_MODEL
         self._verified_model: Optional[str] = None
+        self._verified_at: float = 0.0
 
     @property
     def is_api_key_configured(self) -> bool:
@@ -57,7 +61,10 @@ class GeminiService:
                 "message": "AI integration is pending: GEMINI_MODEL is not configured.",
             }
 
-        if self._verified_model == self._model:
+        if (
+            self._verified_model == self._model
+            and (time.monotonic() - self._verified_at) < STATUS_CACHE_TTL_SECONDS
+        ):
             return {
                 "configured": True,
                 "model_configured": True,
@@ -75,6 +82,7 @@ class GeminiService:
                 config=types.GenerateContentConfig(max_output_tokens=4),
             )
             self._verified_model = self._model
+            self._verified_at = time.monotonic()
             return {
                 "configured": True,
                 "model_configured": True,
@@ -85,6 +93,7 @@ class GeminiService:
             }
         except Exception as exc:
             self._verified_model = None
+            self._verified_at = 0.0
             error_type = type(exc).__name__
             return {
                 "configured": True,

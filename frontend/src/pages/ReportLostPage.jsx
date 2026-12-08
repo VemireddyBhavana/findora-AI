@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AlertTriangle, FileSearch, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, FileSearch, ShieldCheck } from 'lucide-react';
 import Card from '../components/Card';
 import Input from '../components/Input';
 import Select from '../components/Select';
@@ -14,6 +15,8 @@ import {
   validateLostReport,
 } from '../utils';
 import { useToast } from '../context/ToastContext';
+import { extractApiError, resolveMediaUrl } from '../services/api';
+import { reportService } from '../services/reportService';
 
 const INITIAL_VALUES = {
   itemName: '',
@@ -33,7 +36,9 @@ export default function ReportLostPage() {
   const [values, setValues] = useState(INITIAL_VALUES);
   const [imageFile, setImageFile] = useState(null);
   const [errors, setErrors] = useState({});
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [apiError, setApiError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [savedReport, setSavedReport] = useState(null);
 
   const updateField = (field, value) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -42,40 +47,74 @@ export default function ReportLostPage() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setApiError('');
     const validationErrors = validateLostReport(values);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) {
       addToast({
         type: 'error',
         title: 'Check Required Fields',
-        message: 'Please fix the highlighted validation errors before continuing.',
+        message: 'Please fix the highlighted validation errors before submitting.',
       });
       return;
     }
-    setConfirmModalOpen(true);
+
+    const formData = new FormData();
+    formData.append('item_name', values.itemName.trim());
+    formData.append('category', values.category);
+    formData.append('description', values.description.trim());
+    formData.append('colour', values.primaryColor.trim());
+    if (values.brand.trim()) formData.append('brand', values.brand.trim());
+    formData.append('last_seen_location', values.lastSeenLocation.trim());
+    formData.append('date_lost', values.dateLost);
+    formData.append('time_lost', values.timeLost);
+    if (values.distinguishingFeatures.trim()) {
+      formData.append('distinguishing_features', values.distinguishingFeatures.trim());
+    }
+    formData.append('contact_preference', values.contactPreference);
+    if (imageFile) {
+      formData.append('image', imageFile);
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await reportService.createLostReport(formData);
+      setSavedReport(created);
+      setValues(INITIAL_VALUES);
+      setImageFile(null);
+      addToast({
+        type: 'success',
+        title: 'Lost Report Saved',
+        message: `Report LOST-${created.id} persisted to database.`,
+      });
+    } catch (err) {
+      const msg = extractApiError(err, 'Failed to submit lost report.');
+      setApiError(msg);
+      addToast({ type: 'error', title: 'Submission Failed', message: msg });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
-        <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-          <p>
-            <strong>Phase 2 Frontend Validation Ready:</strong> Submitting this form
-            validates all required fields and opens a submission preview. Backend
-            database storage (`POST /api/reports/lost`) will be connected in Phase 3.
-          </p>
-        </div>
-      </div>
-
       <Card
         title="Report a Lost Item"
-        subtitle="Provide accurate details to help Findora AI identify matching found reports. Uploading an image is optional."
+        subtitle="Submit verified details to store your report in SQLite. Uploading an image is optional."
         action={<Badge variant="warning">Lost Report Form</Badge>}
       >
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+          {apiError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-[#EF4444]"
+            >
+              {apiError}
+            </div>
+          )}
+
           <div className="grid gap-5 sm:grid-cols-2">
             <Input
               label="Item Name"
@@ -167,7 +206,7 @@ export default function ReportLostPage() {
             name="distinguishingFeatures"
             rows={3}
             placeholder="Stickers, keychains, engraving, minor scratches, or case details..."
-            helperText="Detailed traits help VerificationAgent confirm your ownership accurately."
+            helperText="Detailed traits help verify ownership accurately."
             value={values.distinguishingFeatures}
             onChange={(e) => updateField('distinguishingFeatures', e.target.value)}
           />
@@ -194,80 +233,99 @@ export default function ReportLostPage() {
             <Button
               type="button"
               variant="outline"
+              disabled={submitting}
               onClick={() => {
                 setValues(INITIAL_VALUES);
                 setImageFile(null);
                 setErrors({});
+                setApiError('');
               }}
             >
               Reset Form
             </Button>
-            <Button type="submit" variant="primary" icon={FileSearch}>
-              Review &amp; Submit Lost Report
+            <Button
+              type="submit"
+              variant="primary"
+              icon={FileSearch}
+              loading={submitting}
+            >
+              Submit Lost Report
             </Button>
           </div>
         </form>
       </Card>
 
       <Modal
-        isOpen={confirmModalOpen}
-        onClose={() => setConfirmModalOpen(false)}
-        title="Lost Report Validation Complete"
-        subtitle="Review your validated payload before Phase 3 backend submission"
+        isOpen={Boolean(savedReport)}
+        onClose={() => setSavedReport(null)}
+        title="Lost Report Persisted"
+        subtitle={savedReport ? `Saved Record ID: LOST-${savedReport.id}` : ''}
         footer={
-          <Button variant="primary" onClick={() => setConfirmModalOpen(false)}>
-            Close Preview
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setSavedReport(null)}>
+              Submit Another
+            </Button>
+            <Link to="/app/my-reports">
+              <Button variant="primary">View My Reports</Button>
+            </Link>
+          </>
         }
       >
-        <div className="space-y-4">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-            <strong>Backend Submission Pending:</strong> Your report was validated on the
-            client, but has <strong>not</strong> been saved to SQLite yet because the
-            Phase 3 report API (`POST /api/reports/lost`) is pending implementation.
-          </div>
+        {savedReport && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+              <span>
+                Your lost item report <strong>LOST-{savedReport.id}</strong> has
+                been saved to SQLite with status <strong>{savedReport.status}</strong>.
+              </span>
+            </div>
 
-          <dl className="grid grid-cols-1 gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2">
-            <div>
-              <dt className="font-medium text-[#64748B]">Item Name</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">{values.itemName}</dd>
-            </div>
-            <div>
-              <dt className="font-medium text-[#64748B]">Category</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">{values.category}</dd>
-            </div>
-            <div>
-              <dt className="font-medium text-[#64748B]">Primary Colour</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">{values.primaryColor}</dd>
-            </div>
-            <div>
-              <dt className="font-medium text-[#64748B]">Location &amp; Time</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">
-                {values.lastSeenLocation} ({values.dateLost} {values.timeLost})
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-[#64748B]">Image Attached</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">
-                {imageFile ? imageFile.name : 'No image (text-only report)'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-[#64748B]">Contact Preference</dt>
-              <dd className="mt-0.5 font-semibold text-[#0F172A]">
-                {values.contactPreference}
-              </dd>
-            </div>
-          </dl>
+            {savedReport.image_url && (
+              <div className="flex h-40 items-center justify-center rounded-xl border border-[#E2E8F0] bg-slate-100">
+                <img
+                  src={resolveMediaUrl(savedReport.image_url)}
+                  alt={savedReport.item_name}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            )}
 
-          <div className="flex items-center gap-2 text-xs text-[#64748B]">
-            <ShieldCheck className="h-4 w-4 text-[#6D28D9]" />
-            <span>
-              When Phase 3 is enabled, OrchestratorAgent will automatically start
-              cross-matching this report.
-            </span>
+            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2">
+              <div>
+                <dt className="font-medium text-[#64748B]">Item Name</dt>
+                <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                  {savedReport.item_name}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-[#64748B]">Category</dt>
+                <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                  {savedReport.category}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-[#64748B]">Location &amp; Date</dt>
+                <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                  {savedReport.last_seen_location} ({savedReport.date_lost})
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-[#64748B]">Contact Preference</dt>
+                <dd className="mt-0.5 font-semibold text-[#0F172A]">
+                  {savedReport.contact_preference}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex items-center gap-2 text-xs text-[#64748B]">
+              <ShieldCheck className="h-4 w-4 text-[#6D28D9]" />
+              <span>
+                AI multimodal matching will evaluate this record in Phase 4.
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </Modal>
     </div>
   );

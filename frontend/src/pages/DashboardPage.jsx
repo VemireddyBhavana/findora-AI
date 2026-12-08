@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   Activity,
@@ -7,47 +7,89 @@ import {
   Compass,
   FilePlus2,
   FileSearch,
+  Package,
   PackageCheck,
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import Badge from '../components/Badge';
 import StatusIndicator from '../components/StatusIndicator';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
+import { SkeletonCard } from '../components/LoadingSpinner';
 import { AGENT_PIPELINE_DEFINITIONS } from '../utils';
+import { dashboardService } from '../services/dashboardService';
+import { extractApiError, resolveMediaUrl } from '../services/api';
 
 export default function DashboardPage() {
   const { health, aiStatus, refreshSystemStatus } = useOutletContext();
+  const [stats, setStats] = useState(null);
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [statsError, setStatsError] = useState(null);
+
+  const loadStats = useCallback(async () => {
+    setLoadingStats(true);
+    setStatsError(null);
+    try {
+      const data = await dashboardService.getStats();
+      setStats(data);
+    } catch (err) {
+      setStatsError(extractApiError(err, 'Unable to load dashboard statistics.'));
+      setStats(null);
+    } finally {
+      setLoadingStats(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  const handleRefreshAll = () => {
+    refreshSystemStatus();
+    loadStats();
+  };
 
   const overviewStats = [
     {
       label: 'Total Lost Reports',
-      value: '—',
-      note: 'Awaiting data (Phase 3 API)',
+      value: stats ? stats.total_lost_reports : '—',
+      note: stats ? 'Verified SQLite count' : 'Unavailable',
       icon: FileSearch,
       tone: 'text-amber-600 bg-amber-50',
     },
     {
       label: 'Total Found Reports',
-      value: '—',
-      note: 'Awaiting data (Phase 3 API)',
+      value: stats ? stats.total_found_reports : '—',
+      note: stats ? 'Verified SQLite count' : 'Unavailable',
       icon: FilePlus2,
       tone: 'text-[#16A34A] bg-emerald-50',
     },
     {
       label: 'AI Matches',
-      value: '—',
-      note: 'Awaiting data (Phase 4 API)',
+      value: stats ? stats.total_ai_matches : '—',
+      note: stats ? 'SQLite match records (Phase 4)' : 'Unavailable',
       icon: Sparkles,
       tone: 'text-[#6D28D9] bg-violet-50',
     },
     {
       label: 'Recovered Items',
-      value: '—',
-      note: 'Awaiting data (Phase 5 API)',
+      value: stats ? stats.total_recovered_items : '—',
+      note: stats ? 'SQLite recovered items (Phase 5)' : 'Unavailable',
       icon: PackageCheck,
       tone: 'text-[#4F46E5] bg-indigo-50',
     },
@@ -55,11 +97,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {health.error && !health.loading && (
+      {(health.error || statsError) && !loadingStats && (
         <ErrorState
-          title="Backend Health Check Failed"
-          message={health.error}
-          onRetry={refreshSystemStatus}
+          title="Backend Data Request Failed"
+          message={statsError || health.error}
+          onRetry={handleRefreshAll}
         />
       )}
 
@@ -130,73 +172,124 @@ export default function DashboardPage() {
               variant="ghost"
               size="sm"
               icon={RefreshCw}
-              onClick={refreshSystemStatus}
+              onClick={handleRefreshAll}
             >
-              Refresh API
+              Refresh
             </Button>
           </div>
         </div>
       </section>
 
-      {/* Four Overview Cards (Real 0 counts until Phase 3 DB persistence) */}
+      {/* Four Overview Cards */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {overviewStats.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <div
-              key={stat.label}
-              className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#64748B]">
-                  {stat.label}
-                </span>
+        {loadingStats
+          ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
+          : overviewStats.map((stat) => {
+              const Icon = stat.icon;
+              return (
                 <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl ${stat.tone}`}
+                  key={stat.label}
+                  className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm"
                 >
-                  <Icon className="h-4 w-4" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#64748B]">
+                      {stat.label}
+                    </span>
+                    <div
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl ${stat.tone}`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <p className="mt-3 text-3xl font-bold text-[#0F172A]">
+                    {stat.value}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#64748B]">{stat.note}</p>
                 </div>
-              </div>
-              <p className="mt-3 text-3xl font-bold text-[#0F172A]">
-                {stat.value}
-              </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">{stat.note}</p>
-            </div>
-          );
-        })}
+              );
+            })}
       </section>
 
-      {/* Charts Section (Empty states until real database statistics exist) */}
+      {/* Charts Section (Database-derived) */}
       <section className="grid gap-6 lg:grid-cols-2">
         <Card
-          title="Recovery Trends"
-          subtitle="Database-derived weekly activity (Recharts integration ready)"
-          action={<Badge variant="warning">Pending Backend</Badge>}
+          title="Report & Recovery Activity"
+          subtitle="Derived from actual lost and found report dates in SQLite"
         >
-          <EmptyState
-            icon={Activity}
-            title="No Real Trend Data Yet"
-            description="No report records exist in the database yet. Once Phase 3 report APIs persist lost, found, and recovered items, live trends will render here."
-          />
+          {!stats?.activity_over_time?.length ? (
+            <EmptyState
+              icon={Activity}
+              title="No Activity Data Yet"
+              description="Submit a lost or found item report to see database-derived activity trends."
+            />
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={stats.activity_over_time}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Legend />
+                  <Area
+                    type="monotone"
+                    dataKey="lost"
+                    name="Lost"
+                    stroke="#F59E0B"
+                    fill="#FEF3C7"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="found"
+                    name="Found"
+                    stroke="#4F46E5"
+                    fill="#E0E7FF"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="recovered"
+                    name="Recovered"
+                    stroke="#16A34A"
+                    fill="#DCFCE7"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </Card>
 
         <Card
           title="Lost vs Found Category Distribution"
-          subtitle="Database-derived category counts (Recharts integration ready)"
-          action={<Badge variant="warning">Pending Backend</Badge>}
+          subtitle="Real category counts aggregated from SQLite"
         >
-          <EmptyState
-            icon={Compass}
-            title="No Category Records Yet"
-            description="Category charts will populate automatically from actual SQLite database queries once Phase 3 reporting is connected."
-          />
+          {!stats?.category_distribution?.length ? (
+            <EmptyState
+              icon={Compass}
+              title="No Category Records Yet"
+              description="Category distribution will appear as soon as lost or found items are reported."
+            />
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.category_distribution}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="lost" name="Lost" fill="#6D28D9" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="found" name="Found" fill="#4F46E5" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </Card>
       </section>
 
       {/* Recent Reports & Recent AI Matches */}
       <section className="grid gap-6 lg:grid-cols-2">
         <Card
-          title="Recent Reports"
+          title="Recent Public Reports"
           subtitle="Latest persisted lost and found submissions"
           action={
             <Link
@@ -207,16 +300,61 @@ export default function DashboardPage() {
             </Link>
           }
         >
-          <EmptyState
-            icon={FileSearch}
-            title="No Reports Submitted Yet"
-            description="Submitted lost and found items will appear here once Phase 3 database APIs are connected."
-          />
+          {!stats?.recent_reports?.length ? (
+            <EmptyState
+              icon={FileSearch}
+              title="No Reports Submitted Yet"
+              description="Submitted lost and found items will appear here immediately after saving."
+            />
+          ) : (
+            <div className="space-y-3">
+              {stats.recent_reports.map((item) => {
+                const imgSrc = resolveMediaUrl(item.image_url);
+                return (
+                  <div
+                    key={item.report_key}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white border border-[#E2E8F0]">
+                        {imgSrc ? (
+                          <img
+                            src={imgSrc}
+                            alt={item.item_name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <Package className="h-5 w-5 text-slate-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Badge variant={item.type === 'lost' ? 'warning' : 'success'}>
+                            {item.type === 'lost' ? 'Lost' : 'Found'}
+                          </Badge>
+                          <span className="text-[11px] text-[#64748B]">
+                            {item.category}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-sm font-semibold text-[#0F172A]">
+                          {item.item_name}
+                        </p>
+                        <p className="truncate text-xs text-[#64748B]">
+                          {item.location}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="primary">{item.status}</Badge>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
 
         <Card
           title="Recent AI Matches"
-          subtitle="Cross-item candidates flagged by MatchingAgent"
+          subtitle="Cross-item candidates flagged by MatchingAgent (Phase 4)"
           action={
             <Link
               to="/app/matches"
@@ -229,7 +367,7 @@ export default function DashboardPage() {
           <EmptyState
             icon={Sparkles}
             title="No AI Matches Yet"
-            description="MatchingAgent has not processed any items yet. Live match results will appear here in Phase 4."
+            description="Autonomous Gemini matching is scheduled for Phase 4. Submitted reports are safely stored and ready for investigation."
           />
         </Card>
       </section>
@@ -239,7 +377,7 @@ export default function DashboardPage() {
         <Card
           className="lg:col-span-2"
           title="Multi-Agent Pipeline Overview"
-          subtitle="Seven backend agent modules initialized and awaiting investigation"
+          subtitle="Seven backend agent modules initialized and awaiting Phase 4 execution"
           action={
             <Link to="/app/investigation">
               <Button variant="outline" size="sm" icon={Activity}>
