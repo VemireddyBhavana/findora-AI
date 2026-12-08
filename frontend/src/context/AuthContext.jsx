@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { setUnauthorizedHandler } from '../services/api';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
@@ -24,6 +25,13 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const login = async (credentials) => {
     const data = await authService.login(credentials);

@@ -19,6 +19,12 @@ const apiClient = axios.create({
   },
 });
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
 apiClient.interceptors.request.use((config) => {
   const method = (config.method || 'get').toLowerCase();
   if (['post', 'put', 'patch', 'delete'].includes(method)) {
@@ -29,6 +35,24 @@ apiClient.interceptors.request.use((config) => {
   }
   return config;
 });
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url = error?.config?.url || '';
+    if (
+      status === 401 &&
+      unauthorizedHandler &&
+      !url.includes('/api/auth/login') &&
+      !url.includes('/api/auth/register') &&
+      !url.includes('/api/auth/me')
+    ) {
+      unauthorizedHandler();
+    }
+    return Promise.reject(error);
+  }
+);
 
 export function resolveMediaUrl(pathOrUrl) {
   if (!pathOrUrl) return null;
