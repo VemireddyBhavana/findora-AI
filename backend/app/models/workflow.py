@@ -113,12 +113,60 @@ class Match(Base):
     found_item = relationship("FoundItem", back_populates="matches")
 
 
+class OwnershipClaim(Base):
+    """Controlled ownership verification & human approval claim lifecycle (Phase 5)."""
+
+    __tablename__ = "ownership_claims"
+
+    id = Column(Integer, primary_key=True, index=True)
+    match_id = Column(
+        Integer, ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lost_item_id = Column(
+        Integer, ForeignKey("lost_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    found_item_id = Column(
+        Integer, ForeignKey("found_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    claimant_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    finder_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    claim_status = Column(
+        String(40), nullable=False, default="pending_verification", index=True
+    )
+    verification_status = Column(
+        String(40), nullable=False, default="not_started", index=True
+    )
+    verification_score = Column(Float, nullable=True)
+    verification_summary = Column(Text, nullable=True)
+    conflicting_evidence_json = Column(Text, nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    reviewed_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    review_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+    recovered_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class VerificationChallenge(Base):
-    """Protected ownership verification challenge for a candidate match (Phase 5)."""
+    """Protected ownership verification challenge for a candidate match & claim (Phase 5)."""
 
     __tablename__ = "verification_challenges"
 
     id = Column(Integer, primary_key=True, index=True)
+    challenge_id = Column(String(64), unique=True, nullable=True, index=True)
+    claim_id = Column(
+        Integer, ForeignKey("ownership_claims.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     match_id = Column(
         Integer, ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -127,9 +175,12 @@ class VerificationChallenge(Base):
     )
     protected_questions_json = Column(Text, nullable=False)
     protected_answers_json = Column(Text, nullable=False)
+    submitted_answers_json = Column(Text, nullable=True)
+    last_evaluation_json = Column(Text, nullable=True)
+    last_score = Column(Float, nullable=True)
     attempt_count = Column(Integer, nullable=False, default=0)
     max_attempts = Column(Integer, nullable=False, default=3)
-    verification_status = Column(String(40), nullable=False, default="Pending", index=True)
+    verification_status = Column(String(40), nullable=False, default="pending", index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -159,14 +210,26 @@ class RecoveryToken(Base):
     __tablename__ = "recovery_tokens"
 
     id = Column(Integer, primary_key=True, index=True)
+    claim_id = Column(
+        Integer, ForeignKey("ownership_claims.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     match_id = Column(
         Integer, ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    found_item_id = Column(
+        Integer, ForeignKey("found_items.id", ondelete="CASCADE"), nullable=True, index=True
     )
     approved_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_hash = Column(String(255), nullable=False, unique=True, index=True)
+    token_prefix = Column(String(16), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_reason = Column(String(160), nullable=True)
+    confirmed_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
 

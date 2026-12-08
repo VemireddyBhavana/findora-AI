@@ -13,11 +13,13 @@ from app.routes import (
     agents,
     auth,
     chatbot,
+    claims,
     dashboard,
     health,
     investigations,
     matches,
     notifications,
+    recovery,
     reports,
 )
 
@@ -79,3 +81,5 @@ app.include_router(investigations.router, prefix="/api")
 app.include_router(matches.router, prefix="/api")
 app.include_router(agents.router, prefix="/api")
 app.include_router(chatbot.router, prefix="/api")
+app.include_router(claims.router, prefix="/api")
+app.include_router(recovery.router, prefix="/api")

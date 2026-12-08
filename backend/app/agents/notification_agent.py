@@ -1,6 +1,6 @@
 """Notification Agent — generates real in-app alerts for qualifying potential matches."""
 
-from typing import List
+from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -90,6 +90,46 @@ class NotificationAgent(BaseAgent):
                 db.refresh(notif)
 
         return created
+
+    def notify_event(
+        self,
+        db: Session,
+        *,
+        user_id: int,
+        notification_type: str,
+        title: str,
+        message: str,
+        related_entity_id: str,
+        deduplicate: bool = True,
+        commit: bool = True,
+    ) -> Optional[Notification]:
+        """Persist a single notification safely without exposing answers or raw tokens."""
+        if deduplicate:
+            existing = (
+                db.query(Notification)
+                .filter(
+                    Notification.user_id == user_id,
+                    Notification.notification_type == notification_type,
+                    Notification.related_entity_id == related_entity_id,
+                )
+                .first()
+            )
+            if existing:
+                return None
+
+        notif = Notification(
+            user_id=user_id,
+            notification_type=notification_type,
+            title=title[:160],
+            message=message,
+            related_entity_id=related_entity_id,
+            is_read=False,
+        )
+        db.add(notif)
+        if commit:
+            db.commit()
+            db.refresh(notif)
+        return notif
 
     async def run(self, agent_input: AgentInput) -> AgentOutput:
         """Create notifications from an active database session."""

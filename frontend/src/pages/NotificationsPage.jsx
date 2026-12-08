@@ -129,13 +129,14 @@ export default function NotificationsPage() {
                 timestamp: new Date(notification.created_at).toLocaleString(),
               }}
               onMarkRead={markRead}
-              onAction={() =>
-                navigate(
-                  notification.notification_type === 'match'
-                    ? '/app/matches'
-                    : '/app/overview'
-                )
-              }
+              onAction={() => {
+                const t = notification.notification_type;
+                if (t === 'match') return navigate('/app/matches');
+                if (t === 'verification' || t === 'verification_submitted' || t === 'claim_initiated') return navigate('/app/verification');
+                if (t === 'review_required' || t === 'approval' || t === 'rejection') return navigate('/app/claims');
+                if (t === 'recovery_ready' || t === 'recovered') return navigate('/app/recovery');
+                return navigate('/app/overview');
+              }}
             />
           ))}
         </div>

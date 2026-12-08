@@ -12,6 +12,8 @@ import {
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
+  QrCode,
+  Scale,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -42,6 +44,8 @@ const SIDEBAR_SECTIONS = [
     title: 'MANAGEMENT',
     items: [
       { label: 'My Reports', to: '/app/my-reports', icon: FolderKanban },
+      { label: 'Ownership Claims', to: '/app/claims', icon: Scale },
+      { label: 'Recovery & QR', to: '/app/recovery', icon: QrCode },
       { label: 'Notifications', to: '/app/notifications', icon: Bell },
       { label: 'Admin Dashboard', to: '/app/admin', icon: ShieldCheck },
     ],

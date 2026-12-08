@@ -98,7 +98,9 @@ export default function DashboardPage() {
     {
       label: 'Recovered Items',
       value: stats ? stats.total_recovered_items : '—',
-      note: stats ? 'SQLite recovered items (Phase 5)' : 'Unavailable',
+      note: stats
+        ? `${stats.active_claims ?? 0} active claims • ${stats.pending_review_claims ?? 0} awaiting review`
+        : 'Unavailable',
       icon: PackageCheck,
       tone: 'text-[#4F46E5] bg-indigo-50',
     },

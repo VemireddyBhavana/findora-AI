@@ -5,11 +5,13 @@ from app.routes import (
     agents,
     auth,
     chatbot,
+    claims,
     dashboard,
     health,
     investigations,
     matches,
     notifications,
+    recovery,
     reports,
 )
 
@@ -18,10 +20,12 @@ __all__ = [
     "agents",
     "auth",
     "chatbot",
+    "claims",
     "dashboard",
     "health",
     "investigations",
     "matches",
     "notifications",
+    "recovery",
     "reports",
 ]

@@ -31,8 +31,13 @@ export default function ActivityTimeline({ logs = [] }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-[#0F172A]">
-                    {entry.agent_name}
+                    {entry.agent_name === 'HumanReviewer' ? 'Authorized Human Reviewer' : entry.agent_name}
                   </span>
+                  {entry.agent_name === 'HumanReviewer' && (
+                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-[#4F46E5]">
+                      Human Decision
+                    </span>
+                  )}
                   <StatusIndicator status={entry.status} label={entry.status} />
                 </div>
                 <span className="text-[11px] font-medium text-[#64748B]">

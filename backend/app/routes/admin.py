@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import Match
+from app.models.workflow import Match, OwnershipClaim
 from app.routes.reports import _found_to_combined, _lost_to_combined, explore_reports
 from app.schemas.report import AdminStatsResponse, PaginatedReportsResponse
 from app.utils.security import require_admin
@@ -29,6 +29,36 @@ def get_admin_stats(
         (db.query(func.count(LostItem.id)).filter(LostItem.status == "Recovered").scalar() or 0)
         + (db.query(func.count(FoundItem.id)).filter(FoundItem.status == "Recovered").scalar() or 0)
     )
+    active_claims = (
+        db.query(func.count(OwnershipClaim.id))
+        .filter(OwnershipClaim.claim_status.notin_(["rejected", "cancelled", "expired", "recovered"]))
+        .scalar()
+        or 0
+    )
+    pending_verification_claims = (
+        db.query(func.count(OwnershipClaim.id))
+        .filter(OwnershipClaim.claim_status.in_(["pending_verification", "verification_in_progress", "verification_failed"]))
+        .scalar()
+        or 0
+    )
+    pending_review_claims = (
+        db.query(func.count(OwnershipClaim.id))
+        .filter(OwnershipClaim.claim_status.in_(["verification_passed", "awaiting_review"]))
+        .scalar()
+        or 0
+    )
+    approved_claims = (
+        db.query(func.count(OwnershipClaim.id))
+        .filter(OwnershipClaim.claim_status.in_(["approved", "recovery_ready"]))
+        .scalar()
+        or 0
+    )
+    completed_recoveries = (
+        db.query(func.count(OwnershipClaim.id))
+        .filter(OwnershipClaim.claim_status == "recovered")
+        .scalar()
+        or 0
+    )
 
     recent_lost = [
         _lost_to_combined(item)
@@ -48,6 +78,11 @@ def get_admin_stats(
         total_found_reports=total_found,
         total_matches=total_matches,
         total_recoveries=total_recoveries,
+        active_claims=active_claims,
+        pending_verification_claims=pending_verification_claims,
+        pending_review_claims=pending_review_claims,
+        approved_claims=approved_claims,
+        completed_recoveries=completed_recoveries,
         recent_reports=recent_reports,
     )
 

@@ -168,7 +168,9 @@ export default function MatchCard({ match, onViewMatch, onVerifyOwnership }) {
             icon={ShieldCheck}
             onClick={() => onVerifyOwnership?.(match)}
           >
-            Verify Ownership (Phase 5)
+            {match.status === 'Recovered'
+              ? 'Recovered'
+              : 'Verify Ownership'}
           </Button>
         </div>
       </div>

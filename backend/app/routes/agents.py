@@ -16,7 +16,7 @@ from app.agents import (
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import AgentLog, Investigation
+from app.models.workflow import AgentLog, Investigation, OwnershipClaim
 from app.schemas.ai import AgentStatusItem
 from app.utils.security import get_current_user
 
@@ -63,6 +63,24 @@ def get_agents_status(
             .all()
         )
         for log in logs:
+            logs_by_agent[log.agent_name] = log
+
+    # Also inspect latest authorized claim logs (for VerificationAgent / RecoveryAgent fallback)
+    claim_q = db.query(OwnershipClaim.id).order_by(OwnershipClaim.updated_at.desc())
+    if current_user.role != "admin":
+        claim_q = claim_q.filter(
+            (OwnershipClaim.claimant_id == current_user.id)
+            | (OwnershipClaim.finder_id == current_user.id)
+        )
+    recent_claim_ids = [f"CLAIM-{row[0]}" for row in claim_q.limit(10).all()]
+    if recent_claim_ids:
+        claim_logs = (
+            db.query(AgentLog)
+            .filter(AgentLog.investigation_id.in_(recent_claim_ids))
+            .order_by(AgentLog.id.asc())
+            .all()
+        )
+        for log in claim_logs:
             logs_by_agent[log.agent_name] = log
 
     result: List[AgentStatusItem] = []

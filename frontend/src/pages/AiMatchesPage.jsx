@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { RefreshCw, Scale, Sparkles } from 'lucide-react';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
@@ -10,14 +10,18 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import MatchCard from '../components/MatchCard';
 import Modal from '../components/Modal';
 import { MATCH_SCORING_WEIGHTS } from '../utils';
+import { claimService } from '../services/claimService';
 import { matchService } from '../services/matchService';
 import { extractApiError, resolveMediaUrl } from '../services/api';
 import { useToast } from '../context/ToastContext';
 
 export default function AiMatchesPage() {
   const { addToast } = useToast();
+  const navigate = useNavigate();
   const [matches, setMatches] = useState([]);
+  const [myClaims, setMyClaims] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [claimingMatchId, setClaimingMatchId] = useState(null);
   const [error, setError] = useState(null);
   const [selectedMatch, setSelectedMatch] = useState(null);
 
@@ -25,8 +29,12 @@ export default function AiMatchesPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await matchService.listMatches();
+      const [data, claimsData] = await Promise.all([
+        matchService.listMatches(),
+        claimService.listMyClaims().catch(() => []),
+      ]);
       setMatches(Array.isArray(data) ? data : []);
+      setMyClaims(Array.isArray(claimsData) ? claimsData : []);
     } catch (err) {
       setError(extractApiError(err, 'Unable to load AI matches.'));
     } finally {
@@ -38,12 +46,39 @@ export default function AiMatchesPage() {
     loadMatches();
   }, [loadMatches]);
 
-  const handleVerifyNotice = (match) => {
-    addToast({
-      type: 'info',
-      title: 'Ownership Verification Activates in Phase 5',
-      message: `MATCH-${match.id} is saved and ready. Dynamic confidential verification Q&A and QR recovery will be implemented in Phase 5.`,
-    });
+  const handleVerifyOwnership = async (match) => {
+    if (match.status === 'Recovered') {
+      addToast({ type: 'info', title: 'Already Recovered', message: 'This matched item has already been recovered.' });
+      return;
+    }
+    const existing = myClaims.find(
+      (c) =>
+        c.match_id === match.id &&
+        !['rejected', 'cancelled', 'expired', 'recovered'].includes(c.claim_status)
+    );
+    if (existing) {
+      navigate(`/app/verification?claimId=${existing.id}`);
+      return;
+    }
+
+    setClaimingMatchId(match.id);
+    try {
+      const created = await claimService.createClaim(match.id);
+      addToast({
+        type: 'success',
+        title: `Ownership Claim Created (${created.claim_key})`,
+        message: 'Opening confidential verification challenge...',
+      });
+      navigate(`/app/verification?claimId=${created.id}`);
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Unable to Initiate Claim',
+        message: extractApiError(err, 'Only the lost-item owner can claim this match.'),
+      });
+    } finally {
+      setClaimingMatchId(null);
+    }
   };
 
   return (
@@ -121,7 +156,7 @@ export default function AiMatchesPage() {
               key={match.id}
               match={match}
               onViewMatch={setSelectedMatch}
-              onVerifyOwnership={handleVerifyNotice}
+              onVerifyOwnership={handleVerifyOwnership}
             />
           ))}
         </div>
@@ -146,13 +181,14 @@ export default function AiMatchesPage() {
             <Button
               variant="primary"
               icon={Scale}
+              loading={claimingMatchId === selectedMatch?.id}
               onClick={() => {
                 const m = selectedMatch;
                 setSelectedMatch(null);
-                if (m) handleVerifyNotice(m);
+                if (m) handleVerifyOwnership(m);
               }}
             >
-              Verify Ownership (Phase 5 Pending)
+              Verify Ownership
             </Button>
           </>
         }

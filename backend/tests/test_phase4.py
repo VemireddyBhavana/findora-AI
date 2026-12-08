@@ -492,15 +492,13 @@ def test_real_gemini_matching_objects_e2e(phase4_env):
     assert any(n["notification_type"] == "match" for n in notif_a)
     assert any(n["notification_type"] == "match" for n in notif_b)
 
-    # Verify Agents Status shows operational Agents 1-5 and pending Phase 5 Agents 6-7
+    # Verify Agents Status shows all 7 agents implemented in Phase 5
     agents_status = client.get("/api/agents/status", headers=headers_b).json()
     by_id = {item["id"]: item for item in agents_status}
     assert by_id["orchestrator"]["implemented"] is True
     assert by_id["vision"]["implemented"] is True
-    assert by_id["verification"]["implemented"] is False
-    assert by_id["verification"]["status"] == "pending_implementation"
-    assert by_id["recovery"]["implemented"] is False
-    assert by_id["recovery"]["status"] == "pending_implementation"
+    assert by_id["verification"]["implemented"] is True
+    assert by_id["recovery"]["implemented"] is True
 
     # Verify Authorization Isolation: Third unrelated user Charlie CANNOT access Alice/Bob's investigation or match
     _, headers_c = _register_user(client, "charlie_outsider@example.com", "Charlie Outsider")

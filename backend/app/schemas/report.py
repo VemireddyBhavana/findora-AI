@@ -155,6 +155,11 @@ class DashboardStatsResponse(BaseModel):
     active_investigations: int = 0
     completed_investigations: int = 0
     failed_investigations: int = 0
+    active_claims: int = 0
+    pending_verification_claims: int = 0
+    pending_review_claims: int = 0
+    approved_claims: int = 0
+    completed_recoveries: int = 0
     category_distribution: List[CategoryCountItem]
     activity_over_time: List[ActivityTrendItem]
     recent_reports: List[CombinedReportItem]
@@ -190,4 +195,9 @@ class AdminStatsResponse(BaseModel):
     total_found_reports: int
     total_matches: int
     total_recoveries: int
+    active_claims: int = 0
+    pending_verification_claims: int = 0
+    pending_review_claims: int = 0
+    approved_claims: int = 0
+    completed_recoveries: int = 0
     recent_reports: List[CombinedReportItem]

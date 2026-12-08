@@ -1,13 +1,16 @@
 import apiClient from './api';
 
-// Phase 3 confidential ownership verification API interface.
 export const verificationService = {
-  getChallenge: async (matchId) => {
-    const { data } = await apiClient.get(`/api/verification/${matchId}`);
+  startChallenge: async (claimId) => {
+    const { data } = await apiClient.post(`/api/claims/${claimId}/verification/start`);
     return data;
   },
-  submitAnswers: async (matchId, answers) => {
-    const { data } = await apiClient.post(`/api/verification/${matchId}/submit`, {
+  getChallenge: async (claimId) => {
+    const { data } = await apiClient.get(`/api/claims/${claimId}/verification`);
+    return data;
+  },
+  submitAnswers: async (claimId, answers) => {
+    const { data } = await apiClient.post(`/api/claims/${claimId}/verification/submit`, {
       answers,
     });
     return data;

@@ -1,22 +1,28 @@
 import apiClient from './api';
 
-// Phase 3 admin approval and QR recovery API interface.
 export const recoveryService = {
-  listAdminClaims: async () => {
-    const { data } = await apiClient.get('/api/recovery/admin/claims');
+  generateToken: async (claimId) => {
+    const { data } = await apiClient.post(`/api/claims/${claimId}/recovery/generate`);
     return data;
   },
-  decideClaim: async (claimId, decision, notes = '') => {
-    const { data } = await apiClient.post(
-      `/api/recovery/admin/claims/${claimId}/decision`,
-      { decision, notes }
-    );
+  regenerateToken: async (claimId) => {
+    const { data } = await apiClient.post(`/api/claims/${claimId}/recovery/regenerate`);
     return data;
   },
-  confirmCollection: async (collectionCode) => {
-    const { data } = await apiClient.post('/api/recovery/collect', {
-      collection_code: collectionCode,
-    });
+  getStatus: async (claimId) => {
+    const { data } = await apiClient.get(`/api/claims/${claimId}/recovery/status`);
+    return data;
+  },
+  revokeToken: async (claimId) => {
+    const { data } = await apiClient.post(`/api/claims/${claimId}/recovery/revoke`);
+    return data;
+  },
+  validateToken: async (token) => {
+    const { data } = await apiClient.post('/api/recovery/validate', { token });
+    return data;
+  },
+  confirmHandover: async (token) => {
+    const { data } = await apiClient.post('/api/recovery/confirm', { token });
     return data;
   },
 };

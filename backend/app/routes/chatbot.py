@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.item import FoundItem, LostItem
 from app.models.user import User
-from app.models.workflow import Investigation, Match
+from app.models.workflow import Investigation, Match, OwnershipClaim
 from app.schemas.ai import AiChatRequest, AiChatResponse
 from app.services.gemini_service import GeminiExecutionError, gemini_service
 from app.utils.security import get_current_user
@@ -64,6 +64,16 @@ def chat_with_detective(
         .limit(10)
         .all()
     )
+    my_claims = (
+        db.query(OwnershipClaim)
+        .filter(
+            (OwnershipClaim.claimant_id == current_user.id)
+            | (OwnershipClaim.finder_id == current_user.id)
+        )
+        .order_by(OwnershipClaim.updated_at.desc())
+        .limit(10)
+        .all()
+    )
 
     # Strict public-safe authorized context (never confidential_details, contact_preference, or password_hash)
     authorized_context = {
@@ -114,6 +124,23 @@ def chat_with_detective(
                 "matches_found": inv.match_count,
             }
             for inv in recent_invs
+        ],
+        "my_claims": [
+            {
+                "claim_id": f"CLAIM-{c.id}",
+                "role": "claimant" if c.claimant_id == current_user.id else "finder_or_custodian",
+                "match_id": f"MATCH-{c.match_id}",
+                "claim_status": c.claim_status,
+                "verification_status": c.verification_status,
+                "verification_score": c.verification_score,
+                "recovered_at": c.recovered_at.isoformat() if c.recovered_at else None,
+                "collection_guidance": (
+                    "Claim approved — open Recovery & QR Pass to generate your single-use collection QR code."
+                    if c.claim_status in ("approved", "recovery_ready") and c.claimant_id == current_user.id
+                    else None
+                ),
+            }
+            for c in my_claims
         ],
     }
 

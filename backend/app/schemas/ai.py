@@ -129,3 +129,157 @@ class AiChatResponse(BaseModel):
     duration_ms: int
     grounded_reports: int
     grounded_matches: int
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Ownership Claims, Verification Challenges, Review & QR Recovery
+# ---------------------------------------------------------------------------
+
+
+class ClaimCreateRequest(BaseModel):
+    match_id: int = Field(..., ge=1)
+
+
+class ClaimRejectRequest(BaseModel):
+    reason: str = Field(..., min_length=4, max_length=500)
+
+
+class ClaimApproveRequest(BaseModel):
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class ClaimReviewRequest(BaseModel):
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class PublicQuestionItem(BaseModel):
+    """Only question ID and text — strictly never expected answers or private criteria."""
+
+    question_id: str
+    question_text: str
+    question_type: str = "distinguishing_mark"
+
+
+class VerificationAnswerInput(BaseModel):
+    question_id: str = Field(..., min_length=1, max_length=32)
+    answer: str = Field(..., min_length=1, max_length=1000)
+
+
+class VerificationSubmitRequest(BaseModel):
+    answers: List[VerificationAnswerInput] = Field(..., min_length=1, max_length=5)
+
+
+class VerificationChallengePublicResponse(BaseModel):
+    challenge_id: str
+    claim_id: int
+    match_id: int
+    questions: List[PublicQuestionItem] = Field(default_factory=list)
+    attempt_count: int
+    max_attempts: int
+    remaining_attempts: int
+    verification_status: str
+    claim_status: str
+    verification_score: Optional[float] = None
+    verification_summary: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class VerificationSubmitResponse(BaseModel):
+    claim_id: int
+    challenge_id: str
+    claim_status: str
+    verification_status: str
+    verification_score: Optional[float] = None
+    verification_summary: str
+    attempt_count: int
+    max_attempts: int
+    remaining_attempts: int
+    expires_at: Optional[datetime] = None
+
+
+class ClaimResponse(BaseModel):
+    id: int
+    claim_key: str
+    match_id: int
+    lost_item_id: int
+    found_item_id: int
+    claimant_id: int
+    finder_id: int
+    claim_status: str
+    verification_status: str
+    verification_score: Optional[float] = None
+    verification_summary: Optional[str] = None
+    attempt_count: int
+    max_attempts: int
+    reviewed_by: Optional[int] = None
+    reviewed_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+    review_notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    recovered_at: Optional[datetime] = None
+    lost_item: MatchReportSummary
+    found_item: MatchReportSummary
+    match_score: Optional[float] = None
+    investigation_id: Optional[str] = None
+    # Reviewer-only enriched fields (never populated with confidential answers for claimants)
+    claimant_name: Optional[str] = None
+    claimant_email: Optional[str] = None
+    conflicting_evidence: List[str] = Field(default_factory=list)
+    submitted_attempts: Optional[List[Dict[str, Any]]] = None
+    storage_location: Optional[str] = None
+
+
+class RecoveryTokenIssueResponse(BaseModel):
+    claim_id: int
+    match_id: int
+    claim_status: str
+    recovery_token: str
+    qr_code_data_url: str
+    expires_at: datetime
+    storage_location: str
+    found_item: MatchReportSummary
+
+
+class RecoveryStatusResponse(BaseModel):
+    claim_id: int
+    claim_status: str
+    has_active_token: bool
+    token_prefix: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    used_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    recovered_at: Optional[datetime] = None
+    storage_location: Optional[str] = None
+
+
+class RecoveryTokenActionRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=500)
+
+
+class RecoveryValidateResponse(BaseModel):
+    valid: bool
+    claim_id: int
+    match_id: int
+    found_item_id: int
+    lost_item_id: int
+    item_name: str
+    category: str
+    found_location: str
+    storage_location: str
+    claimant_name: str
+    claimant_email: str
+    expires_at: datetime
+    claim_status: str
+
+
+class RecoveryConfirmResponse(BaseModel):
+    recovered: bool
+    claim_id: int
+    match_id: int
+    lost_item_id: int
+    found_item_id: int
+    claim_status: str
+    recovered_at: datetime
+    confirmed_by: int

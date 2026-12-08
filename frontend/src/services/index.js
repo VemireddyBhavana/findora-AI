@@ -13,6 +13,7 @@ export { investigationService } from './investigationService';
 export { matchService } from './matchService';
 export { agentService } from './agentService';
 export { verificationService } from './verificationService';
+export { claimService } from './claimService';
 export { notificationService } from './notificationService';
 export { recoveryService } from './recoveryService';
 export { chatbotService } from './chatbotService';

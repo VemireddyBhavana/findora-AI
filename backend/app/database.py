@@ -68,6 +68,49 @@ def init_db(target_engine=None) -> None:
             "investigation_id": "VARCHAR(64)",
         },
     )
+    _ensure_table_columns(
+        eng,
+        "verification_challenges",
+        {
+            "challenge_id": "VARCHAR(64)",
+            "claim_id": "INTEGER",
+            "submitted_answers_json": "TEXT",
+            "last_evaluation_json": "TEXT",
+            "last_score": "FLOAT",
+        },
+    )
+    _ensure_table_columns(
+        eng,
+        "recovery_tokens",
+        {
+            "claim_id": "INTEGER",
+            "found_item_id": "INTEGER",
+            "token_prefix": "VARCHAR(16)",
+            "revoked_at": "DATETIME",
+            "revoked_reason": "VARCHAR(160)",
+            "confirmed_by": "INTEGER",
+        },
+    )
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_vc_challenge_id ON verification_challenges(challenge_id) WHERE challenge_id IS NOT NULL"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_claim_per_claimant_match "
+                "ON ownership_claims(claimant_id, match_id) "
+                "WHERE claim_status NOT IN ('rejected', 'cancelled', 'expired', 'recovered')"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_single_approved_claim_per_found_item "
+                "ON ownership_claims(found_item_id) "
+                "WHERE claim_status IN ('approved', 'recovery_ready', 'recovered')"
+            )
+        )
 
 
 def check_db_connection() -> bool:
