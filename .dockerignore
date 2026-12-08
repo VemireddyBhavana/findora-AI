@@ -1,0 +1,12 @@
+.git
+.env
+backend/.env
+backend/.venv
+backend/findora.db
+backend/uploads/*
+frontend/node_modules
+frontend/dist
+frontend/.vite
+__pycache__
+*.pyc
+.pytest_cache

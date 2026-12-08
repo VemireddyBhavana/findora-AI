@@ -31,6 +31,8 @@ class Settings:
     AUTH_COOKIE_NAME: str = "findora_access_token"
     COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
     COOKIE_SAMESITE: str = (os.getenv("COOKIE_SAMESITE", "lax").strip().lower() or "lax")
+    SERVE_FRONTEND: bool = os.getenv("SERVE_FRONTEND", "false").strip().lower() == "true"
+    STATIC_DIR: str = os.getenv("STATIC_DIR", "/app/static").strip()
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
 
     # Phase 4 AI & Investigation Settings

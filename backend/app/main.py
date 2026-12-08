@@ -1,9 +1,11 @@
 """Main FastAPI entry point for Findora AI."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.agents.orchestrator import mark_interrupted_investigations
 from app.config import settings
@@ -27,6 +29,10 @@ from app.routes import (
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Initialize database tables, upload storage, and recover interrupted investigations."""
+    if settings.DATABASE_URL.startswith("sqlite:///"):
+        db_file = settings.DATABASE_URL.replace("sqlite:///", "", 1)
+        if db_file and db_file != ":memory:":
+            Path(db_file).parent.mkdir(parents=True, exist_ok=True)
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     init_db()
     with SessionLocal() as db:
@@ -62,13 +68,18 @@ async def unhandled_exception_handler(_: Request, exc: Exception):
     )
 
 
-@app.get("/", tags=["Root"])
-def read_root():
-    """Return basic API metadata."""
-    return {
-        "message": "Welcome to Findora AI API",
-        "version": settings.APP_VERSION,
-    }
+_static_root = Path(settings.STATIC_DIR)
+_serve_spa = settings.SERVE_FRONTEND and (_static_root / "index.html").is_file()
+
+if not _serve_spa:
+
+    @app.get("/", tags=["Root"])
+    def read_root():
+        """Return basic API metadata."""
+        return {
+            "message": "Welcome to Findora AI API",
+            "version": settings.APP_VERSION,
+        }
 
 
 app.include_router(health.router, prefix="/api")
@@ -83,3 +94,20 @@ app.include_router(agents.router, prefix="/api")
 app.include_router(chatbot.router, prefix="/api")
 app.include_router(claims.router, prefix="/api")
 app.include_router(recovery.router, prefix="/api")
+
+if _serve_spa:
+    if (_static_root / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_static_root / "assets")), name="frontend_assets")
+
+    @app.get("/", include_in_schema=False)
+    def serve_spa_index():
+        return FileResponse(_static_root / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa_fallback(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            raise HTTPException(status_code=404, detail="API endpoint not found.")
+        candidate = (_static_root / full_path).resolve()
+        if str(candidate).startswith(str(_static_root.resolve())) and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_static_root / "index.html")
