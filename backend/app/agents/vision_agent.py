@@ -2,6 +2,7 @@
 
 
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
 from app.services.gemini_service import GeminiExecutionError, gemini_service
@@ -51,11 +52,13 @@ class VisionComparisonSchema(BaseModel):
     explanation: str = ""
 
 
-def _read_image_bytes(image_filename: str | None) -> tuple[bytes, str] | None:
-    """Safely load validated image bytes and MIME type from configured local or GCS storage."""
+def _read_image_bytes(
+    image_filename: str | None, db: Session | None = None
+) -> tuple[bytes, str] | None:
+    """Safely load validated image bytes and MIME type from configured local, DB, or GCS storage."""
     if not image_filename:
         return None
-    return read_stored_image_bytes(image_filename)
+    return read_stored_image_bytes(image_filename, db=db)
 
 
 class VisionAgent(BaseAgent):
@@ -72,14 +75,14 @@ class VisionAgent(BaseAgent):
     ]
 
     def extract_visual_attributes(
-        self, image_filename: str | None
+        self, image_filename: str | None, db: Session | None = None
     ) -> tuple[VisionExtractionSchema | None, int, str]:
         """Extract structured visual attributes from a single stored image.
 
         Returns (schema_or_none, duration_ms, status_label).
         status_label is 'completed' or 'unavailable'. Raises GeminiExecutionError on API failure.
         """
-        loaded = _read_image_bytes(image_filename)
+        loaded = _read_image_bytes(image_filename, db=db)
         if not loaded:
             return None, 0, "unavailable"
 
@@ -103,13 +106,14 @@ class VisionAgent(BaseAgent):
         lost_vision: VisionExtractionSchema | None,
         found_image_filename: str | None,
         found_vision: VisionExtractionSchema | None,
+        db: Session | None = None,
     ) -> tuple[VisionComparisonSchema | None, int, str]:
         """Compare lost and found photographs via Gemini multimodal comparison.
 
         Returns (comparison_or_none, duration_ms, status_label).
         """
-        lost_loaded = _read_image_bytes(lost_image_filename)
-        found_loaded = _read_image_bytes(found_image_filename)
+        lost_loaded = _read_image_bytes(lost_image_filename, db=db)
+        found_loaded = _read_image_bytes(found_image_filename, db=db)
         if not lost_loaded or not found_loaded:
             return None, 0, "unavailable"
 

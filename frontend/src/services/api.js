@@ -16,7 +16,7 @@ function getCookie(name) {
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 65000,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',

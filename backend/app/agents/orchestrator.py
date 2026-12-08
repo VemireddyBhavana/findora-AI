@@ -8,7 +8,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.agents.base import AgentInput, AgentOutput, BaseAgent
@@ -317,7 +318,7 @@ class OrchestratorAgent(BaseAgent):
             )
             try:
                 vision_obj, v_ms, v_status = self.vision_agent.extract_visual_attributes(
-                    report.image_path
+                    report.image_path, db=db
                 )
                 v_end = utc_now()
                 if v_status == "unavailable" or vision_obj is None:
@@ -632,6 +633,7 @@ class OrchestratorAgent(BaseAgent):
                             lost_vision=lost_vis,
                             found_image_filename=found_item.image_path,
                             found_vision=found_vis,
+                            db=db,
                         )
                         _record_log(
                             db,
@@ -825,6 +827,42 @@ class OrchestratorAgent(BaseAgent):
                 output_summary=f"Evaluated {len(candidates)} candidate(s); persisted {persisted_matches} match(es).",
                 error_message=inv.error_summary,
             )
+
+    def dispatch_investigation(
+        self, background_tasks: Any, db: Session, investigation_id: str
+    ) -> bool:
+        """Execute investigation inline on serverless runtimes or queue in background."""
+        session_factory = sessionmaker(
+            autocommit=False, autoflush=False, bind=db.get_bind()
+        )
+        if settings.RUN_INVESTIGATIONS_INLINE:
+            self.execute_investigation(investigation_id, session_factory)
+            return True
+        background_tasks.add_task(
+            self.execute_investigation,
+            investigation_id,
+            session_factory,
+        )
+        return False
+
+    async def dispatch_investigation_async(
+        self, background_tasks: Any, db: Session, investigation_id: str
+    ) -> bool:
+        """Async variant of dispatch_investigation avoiding event-loop blocking."""
+        session_factory = sessionmaker(
+            autocommit=False, autoflush=False, bind=db.get_bind()
+        )
+        if settings.RUN_INVESTIGATIONS_INLINE:
+            await run_in_threadpool(
+                self.execute_investigation, investigation_id, session_factory
+            )
+            return True
+        background_tasks.add_task(
+            self.execute_investigation,
+            investigation_id,
+            session_factory,
+        )
+        return False
 
     async def run(self, agent_input: AgentInput) -> AgentOutput:
         """Execute an investigation synchronously when invoked via BaseAgent contract."""

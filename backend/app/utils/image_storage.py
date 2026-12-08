@@ -7,8 +7,11 @@ from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.database import SessionLocal
+from app.models.item import StoredImage
 
 ALLOWED_FORMATS = {
     "JPEG": "jpg",
@@ -80,8 +83,10 @@ def _sanitize_image_bytes(raw_bytes: bytes) -> tuple[str, bytes]:
         return ext, out_buf.getvalue()
 
 
-def _store_image_payload(filename: str, ext: str, payload_bytes: bytes) -> None:
-    """Persist sanitized image bytes to GCS if configured, or local UPLOAD_DIR."""
+def _store_image_payload(
+    filename: str, ext: str, payload_bytes: bytes, db: Session | None = None
+) -> None:
+    """Persist sanitized image bytes to GCS, or DB + local UPLOAD_DIR cache."""
     bucket = _get_gcs_bucket()
     if bucket is not None:
         blob = bucket.blob(_gcs_blob_name(filename))
@@ -89,20 +94,31 @@ def _store_image_payload(filename: str, ext: str, payload_bytes: bytes) -> None:
         blob.upload_from_string(payload_bytes, content_type=content_type)
         return
 
-    settings.upload_path.mkdir(parents=True, exist_ok=True)
-    dest = (settings.upload_path / filename).resolve()
-    if dest.parent != settings.upload_path.resolve():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid storage destination.",
-        )
-    dest.write_bytes(payload_bytes)
+    mime = MIME_BY_EXT.get(f".{ext}", "application/octet-stream")
+    if db is not None:
+        db.merge(StoredImage(filename=filename, mime_type=mime, data=payload_bytes))
+        db.flush()
+
+    try:
+        settings.upload_path.mkdir(parents=True, exist_ok=True)
+        dest = (settings.upload_path / filename).resolve()
+        if dest.parent != settings.upload_path.resolve():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid storage destination.",
+            )
+        dest.write_bytes(payload_bytes)
+    except OSError:
+        if db is None:
+            raise
 
 
-async def validate_and_save_image(file: UploadFile) -> str:
+async def validate_and_save_image(
+    file: UploadFile, db: Session | None = None
+) -> str:
     """Validate image file size, extension, and binary content, strip EXIF, and persist safely.
 
-    Stores objects in Google Cloud Storage when GCS_BUCKET is set, or UPLOAD_DIR locally.
+    Stores objects in Google Cloud Storage when GCS_BUCKET is set, or database + UPLOAD_DIR.
     Returns the generated UUID filename.
     """
     original_ext = Path(file.filename or "").suffix.lower()
@@ -127,7 +143,7 @@ async def validate_and_save_image(file: UploadFile) -> str:
     try:
         ext, payload_bytes = _sanitize_image_bytes(raw_bytes)
         filename = f"{uuid.uuid4().hex}.{ext}"
-        _store_image_payload(filename, ext, payload_bytes)
+        _store_image_payload(filename, ext, payload_bytes, db=db)
         return filename
     except HTTPException:
         raise
@@ -138,8 +154,8 @@ async def validate_and_save_image(file: UploadFile) -> str:
         ) from exc
 
 
-def delete_stored_image(filename: str | None) -> None:
-    """Safely remove a stored image file by validated UUID filename."""
+def delete_stored_image(filename: str | None, db: Session | None = None) -> None:
+    """Safely remove a stored image from GCS, local disk, and database."""
     if not filename or not SAFE_FILENAME_RE.match(filename):
         return
     bucket = _get_gcs_bucket()
@@ -154,6 +170,15 @@ def delete_stored_image(filename: str | None) -> None:
     if target.parent == upload_root and target.exists() and target.is_file():
         target.unlink(missing_ok=True)
 
+    if db is not None:
+        deleted = (
+            db.query(StoredImage)
+            .filter(StoredImage.filename == filename)
+            .delete(synchronize_session=False)
+        )
+        if deleted:
+            db.commit()
+
 
 def resolve_safe_image_path(filename: str) -> Path | None:
     """Resolve an uploaded item image path safely on local disk, preventing traversal."""
@@ -166,8 +191,20 @@ def resolve_safe_image_path(filename: str) -> Path | None:
     return candidate
 
 
-def read_stored_image_bytes(filename: str) -> tuple[bytes, str] | None:
-    """Load validated image bytes and MIME type from GCS (if configured) or local disk."""
+def _read_db_image_bytes(filename: str, db: Session | None) -> tuple[bytes, str] | None:
+    """Fetch persisted image bytes from StoredImage when local disk cache misses."""
+    if db is not None:
+        row = db.query(StoredImage).filter(StoredImage.filename == filename).first()
+        return (bytes(row.data), row.mime_type) if row else None
+    with SessionLocal() as session:
+        row = session.query(StoredImage).filter(StoredImage.filename == filename).first()
+        return (bytes(row.data), row.mime_type) if row else None
+
+
+def read_stored_image_bytes(
+    filename: str, db: Session | None = None
+) -> tuple[bytes, str] | None:
+    """Load validated image bytes and MIME type from GCS, local disk, or DB fallback."""
     if not SAFE_FILENAME_RE.match(filename):
         return None
     ext = Path(filename).suffix.lower()
@@ -183,9 +220,10 @@ def read_stored_image_bytes(filename: str) -> tuple[bytes, str] | None:
         return blob.download_as_bytes(), mime
 
     safe_path = resolve_safe_image_path(filename)
-    if not safe_path:
-        return None
-    return safe_path.read_bytes(), mime
+    if safe_path:
+        return safe_path.read_bytes(), mime
+
+    return _read_db_image_bytes(filename, db)
 
 
 def build_image_url(filename: str | None) -> str | None:

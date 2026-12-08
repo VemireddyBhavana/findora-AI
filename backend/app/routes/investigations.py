@@ -4,7 +4,7 @@ import csv
 import io
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.agents.orchestrator import orchestrator_agent
 from app.database import get_db
@@ -163,15 +163,10 @@ def retry_investigation(
         user_id=current_user.id,
         trigger_reason=f"manual_retry:{inv.investigation_id}",
     )
-    if is_new:
-        session_factory = sessionmaker(
-            autocommit=False, autoflush=False, bind=db.get_bind()
-        )
-        background_tasks.add_task(
-            orchestrator_agent.execute_investigation,
-            new_inv.investigation_id,
-            session_factory,
-        )
+    if is_new and orchestrator_agent.dispatch_investigation(
+        background_tasks, db, new_inv.investigation_id
+    ):
+        db.refresh(new_inv)
 
     return InvestigationResponse(
         id=new_inv.id,

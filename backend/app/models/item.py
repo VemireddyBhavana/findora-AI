@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -105,3 +105,14 @@ class ConfidentialOwnershipDetail(Base):
     )
 
     found_item = relationship("FoundItem", back_populates="confidential_detail")
+
+
+class StoredImage(Base):
+    """Database-backed binary image store for serverless deployments without shared disk."""
+
+    __tablename__ = "stored_images"
+
+    filename = Column(String(64), primary_key=True)
+    mime_type = Column(String(64), nullable=False)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)

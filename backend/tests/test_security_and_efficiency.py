@@ -344,3 +344,105 @@ def test_agents_status_endpoint_and_claim_cancel_authorization(tmp_path, monkeyp
             assert client.post(f"/api/claims/{claim['id']}/cancel", headers=ha).status_code == 400
     finally:
         fastapi_app.dependency_overrides.clear()
+
+
+def test_normalize_database_url_postgres_and_vercel_fallback(monkeypatch):
+    """Database URL helper normalizes Postgres schemes to psycopg3 and uses writable /tmp on Vercel."""
+    from app.config import _normalize_database_url
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@db.example.com:5432/findora")
+    assert _normalize_database_url(True) == "postgresql+psycopg://user:pass@db.example.com:5432/findora"
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@db.example.com:5432/findora?sslmode=require")
+    assert (
+        _normalize_database_url(False)
+        == "postgresql+psycopg://user:pass@db.example.com:5432/findora?sslmode=require"
+    )
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert _normalize_database_url(True) == "sqlite:////tmp/findora.db"
+    assert _normalize_database_url(False) == "sqlite:///./findora.db"
+
+
+def test_db_backed_image_serves_after_local_disk_eviction(tmp_path, monkeypatch):
+    """Uploaded images remain servable from StoredImage DB fallback if serverless disk cache is wiped."""
+    import io
+
+    from PIL import Image
+
+    _build_client(tmp_path, monkeypatch)
+    try:
+        with TestClient(fastapi_app) as client:
+            u = client.post(
+                "/api/auth/register",
+                json={"full_name": "Img Owner", "email": "img_owner@example.com", "password": "StrongPassword123!"},
+            ).json()
+            headers = {"Authorization": f"Bearer {u['access_token']}"}
+            buf = io.BytesIO()
+            Image.new("RGB", (40, 40), (30, 90, 210)).save(buf, format="PNG")
+            res = client.post(
+                "/api/reports/lost",
+                headers=headers,
+                data={
+                    "item_name": "Serverless Water Bottle",
+                    "category": "Accessories",
+                    "description": "Blue water bottle stored across ephemeral disk restarts.",
+                    "colour": "Blue",
+                    "last_seen_location": "Tech Hub",
+                    "date_lost": "2026-12-08",
+                    "time_lost": "09:15",
+                    "contact_preference": "In-App Only",
+                },
+                files={"image": ("bottle.png", buf.getvalue(), "image/png")},
+            )
+            assert res.status_code == 201
+            report = res.json()
+            image_url = report["image_url"]
+            assert image_url and image_url.startswith("/api/uploads/")
+
+            for cached in (tmp_path / "uploads").glob("*"):
+                cached.unlink()
+
+            fetched = client.get(image_url)
+            assert fetched.status_code == 200
+            assert fetched.headers.get("content-type", "").startswith("image/png")
+
+            deleted = client.delete(f"/api/reports/lost/{report['id']}", headers=headers)
+            assert deleted.status_code == 200
+            assert client.get(image_url).status_code == 404
+    finally:
+        fastapi_app.dependency_overrides.clear()
+
+
+def test_inline_investigation_dispatch_completes_synchronously(tmp_path, monkeypatch):
+    """When RUN_INVESTIGATIONS_INLINE is enabled, report creation finishes investigation before returning."""
+    _build_client(tmp_path, monkeypatch)
+    monkeypatch.setattr(reports_route, "AUTO_TRIGGER_INVESTIGATION", True)
+    monkeypatch.setattr(settings, "RUN_INVESTIGATIONS_INLINE", True)
+    try:
+        with TestClient(fastapi_app) as client:
+            u = client.post(
+                "/api/auth/register",
+                json={"full_name": "Inline User", "email": "inline_u@example.com", "password": "StrongPassword123!"},
+            ).json()
+            headers = {"Authorization": f"Bearer {u['access_token']}"}
+            res = client.post(
+                "/api/reports/lost",
+                headers=headers,
+                data={
+                    "item_name": "Inline Bottle",
+                    "category": "Accessories",
+                    "description": "Testing synchronous serverless investigation dispatch on Vercel.",
+                    "colour": "Silver",
+                    "last_seen_location": "Hall B",
+                    "date_lost": "2026-12-08",
+                    "time_lost": "11:00",
+                    "contact_preference": "In-App Only",
+                },
+            )
+            assert res.status_code == 201
+            invs = client.get("/api/investigations", headers=headers).json()
+            assert len(invs) == 1
+            assert invs[0]["investigation_status"] in ("completed", "partially_completed", "failed")
+    finally:
+        fastapi_app.dependency_overrides.clear()

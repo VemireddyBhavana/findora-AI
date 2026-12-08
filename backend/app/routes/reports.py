@@ -17,7 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.agents.orchestrator import orchestrator_agent
 from app.config import settings
@@ -70,13 +70,33 @@ def _schedule_investigation(
         trigger_reason=reason,
     )
     if is_new:
-        session_factory = sessionmaker(
-            autocommit=False, autoflush=False, bind=db.get_bind()
+        orchestrator_agent.dispatch_investigation(
+            background_tasks, db, inv.investigation_id
         )
-        background_tasks.add_task(
-            orchestrator_agent.execute_investigation,
-            inv.investigation_id,
-            session_factory,
+
+
+async def _schedule_investigation_async(
+    background_tasks: BackgroundTasks,
+    db: Session,
+    *,
+    report_type: str,
+    report_id: int,
+    user_id: int,
+    reason: str,
+) -> None:
+    """Async helper to queue or execute investigation inline inside async upload routes."""
+    if not AUTO_TRIGGER_INVESTIGATION:
+        return
+    inv, is_new = orchestrator_agent.queue_investigation(
+        db,
+        report_type=report_type,
+        report_id=report_id,
+        user_id=user_id,
+        trigger_reason=reason,
+    )
+    if is_new:
+        await orchestrator_agent.dispatch_investigation_async(
+            background_tasks, db, inv.investigation_id
         )
 
 
@@ -249,30 +269,26 @@ def _assert_owner_or_admin(owner_id: int, current_user: User) -> None:
 
 
 @router.get("/uploads/{filename}")
-def serve_uploaded_image(filename: str):
-    """Serve validated public item images stored locally or in Google Cloud Storage."""
-    if settings.GCS_BUCKET.strip():
-        loaded = read_stored_image_bytes(filename)
-        if not loaded:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Image not found.",
+def serve_uploaded_image(filename: str, db: Session = Depends(get_db)):
+    """Serve validated public item images stored locally, in database, or in GCS."""
+    if not settings.GCS_BUCKET.strip():
+        safe_path = resolve_safe_image_path(filename)
+        if safe_path:
+            return FileResponse(
+                path=safe_path,
+                headers={"Cache-Control": "public, max-age=3600"},
             )
-        content, media_type = loaded
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={"Cache-Control": "public, max-age=3600"},
-        )
 
-    safe_path = resolve_safe_image_path(filename)
-    if not safe_path:
+    loaded = read_stored_image_bytes(filename, db=db)
+    if not loaded:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Image not found.",
         )
-    return FileResponse(
-        path=safe_path,
+    content, media_type = loaded
+    return Response(
+        content=content,
+        media_type=media_type,
         headers={"Cache-Control": "public, max-age=3600"},
     )
 
@@ -307,7 +323,7 @@ async def create_lost_report(
     clean_lat, clean_lon = _validate_coords(latitude, longitude)
     saved_filename: str | None = None
     if image is not None and image.filename:
-        saved_filename = await validate_and_save_image(image)
+        saved_filename = await validate_and_save_image(image, db=db)
 
     try:
         report = LostItem(
@@ -334,7 +350,7 @@ async def create_lost_report(
         db.add(report)
         db.commit()
         db.refresh(report)
-        _schedule_investigation(
+        await _schedule_investigation_async(
             background_tasks,
             db,
             report_type="lost",
@@ -346,7 +362,7 @@ async def create_lost_report(
         return _serialize_lost_owner(report, 0)
     except Exception:
         db.rollback()
-        delete_stored_image(saved_filename)
+        delete_stored_image(saved_filename, db=db)
         raise
 
 
@@ -466,7 +482,7 @@ def delete_lost_report(
     image_to_delete = report.image_path
     db.delete(report)
     db.commit()
-    delete_stored_image(image_to_delete)
+    delete_stored_image(image_to_delete, db=db)
     return {"message": "Lost item report deleted.", "id": report_id}
 
 
@@ -499,7 +515,7 @@ async def create_found_report(
     clean_lat, clean_lon = _validate_coords(latitude, longitude)
     saved_filename: str | None = None
     if image is not None and image.filename:
-        saved_filename = await validate_and_save_image(image)
+        saved_filename = await validate_and_save_image(image, db=db)
 
     try:
         report = FoundItem(
@@ -527,7 +543,7 @@ async def create_found_report(
         db.add(confidential)
         db.commit()
         db.refresh(report)
-        _schedule_investigation(
+        await _schedule_investigation_async(
             background_tasks,
             db,
             report_type="found",
@@ -539,7 +555,7 @@ async def create_found_report(
         return _serialize_found_owner(report, 0)
     except Exception:
         db.rollback()
-        delete_stored_image(saved_filename)
+        delete_stored_image(saved_filename, db=db)
         raise
 
 
@@ -659,7 +675,7 @@ def delete_found_report(
     image_to_delete = report.image_path
     db.delete(report)
     db.commit()
-    delete_stored_image(image_to_delete)
+    delete_stored_image(image_to_delete, db=db)
     return {"message": "Found item report deleted.", "id": report_id}
 
 

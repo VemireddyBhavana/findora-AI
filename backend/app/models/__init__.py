@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models package."""
 
-from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem
+from app.models.item import ConfidentialOwnershipDetail, FoundItem, LostItem, StoredImage
 from app.models.user import User
 from app.models.workflow import (
     AgentLog,
@@ -18,6 +18,7 @@ __all__ = [
     "LostItem",
     "FoundItem",
     "ConfidentialOwnershipDetail",
+    "StoredImage",
     "Investigation",
     "ReportAnalysis",
     "Match",
