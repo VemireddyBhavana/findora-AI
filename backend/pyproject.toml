@@ -1,5 +1,6 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not live_ai'"
 markers = [
     "live_ai: Tests requiring a configured Google Gemini API key and network access",
 ]

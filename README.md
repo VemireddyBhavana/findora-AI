@@ -110,22 +110,22 @@ npm run build
 
 Deterministic tests are cleanly separated from live Gemini tests via the `live_ai` pytest marker in [backend/pyproject.toml](backend/pyproject.toml), allowing external evaluators to verify the codebase without private credentials.
 
-### Deterministic Backend Suite (No API Key Required)
+### Deterministic Backend Suite (Default `pytest`, No API Key Required)
 ```bash
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
 ruff check app tests
-GEMINI_API_KEY="" pytest -m "not live_ai" --cov=app --cov-report=term-missing -v
+pytest --cov=app --cov-report=term-missing -v
 pip-audit
 ```
-*(Windows PowerShell: `$env:GEMINI_API_KEY=""; .\.venv\Scripts\python.exe -m pytest -m "not live_ai" --cov=app --cov-report=term-missing -v`)*
+*(In `backend/pyproject.toml`, `addopts = "-m 'not live_ai'"` ensures plain `pytest` runs all deterministic tests cleanly with no external credentials.)*
 
 ### Live Gemini Integration Tests (Requires Valid `GEMINI_API_KEY`)
 ```bash
 cd backend
-pytest -m live_ai -v
+pytest -o addopts="" -m live_ai -v
 # Or run all 31 backend tests together:
-pytest -v --cov=app --cov-report=term-missing
+pytest -o addopts="" -v --cov=app --cov-report=term-missing
 ```
 
 ### Frontend Lint, Accessibility (`axe-core`) Tests & Build
