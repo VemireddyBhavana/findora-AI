@@ -8,14 +8,17 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
+from app import cli as admin_cli
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app as fastapi_app
+from app.models.item import ConfidentialOwnershipDetail
 from app.models.user import User
-from app.models.workflow import Notification
+from app.models.workflow import Match, Notification
 
 
 @pytest.fixture()
@@ -131,9 +134,16 @@ def test_auth_lifecycle_and_security(isolated_env):
     assert updated.json()["full_name"] == "Updated User"
     assert updated.json()["role"] == "user"
 
+    # Re-fetch profile from SQLite to confirm persistence without role escalation
+    me_after = client.get("/api/auth/me", headers=headers)
+    assert me_after.status_code == 200
+    assert me_after.json()["full_name"] == "Updated User"
+    assert me_after.json()["role"] == "user"
+
     # 6. Invalid & expired JWT rejection
     bad_jwt = client.get("/api/auth/me", headers={"Authorization": "Bearer invalid.token.here"})
     assert bad_jwt.status_code == 401
+    assert client.get("/api/reports/me", headers={"Authorization": "Bearer invalid.token.here"}).status_code == 401
 
     expired_token = jwt.encode(
         {
@@ -292,7 +302,7 @@ def test_reports_images_confidentiality_and_dashboard(isolated_env):
     assert len(mine_u2["lost_reports"]) == 0
     assert len(mine_u2["found_reports"]) == 1
 
-    # 18. Unauthorised report modification & deletion rejection
+    # 18. Unauthorised report modification & deletion rejection (both lost and found)
     assert (
         client.patch(
             f"/api/reports/lost/{lost_id}",
@@ -302,8 +312,17 @@ def test_reports_images_confidentiality_and_dashboard(isolated_env):
         == 403
     )
     assert client.delete(f"/api/reports/lost/{lost_id}", headers=user2_headers).status_code == 403
+    assert (
+        client.patch(
+            f"/api/reports/found/{found_id}",
+            headers=user1_headers,
+            json={"item_name": "Hijacked Found"},
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/reports/found/{found_id}", headers=user1_headers).status_code == 403
 
-    # 16. Report update
+    # 16. Report update & SQLite persistence check (both lost and found)
     upd = client.patch(
         f"/api/reports/lost/{lost_id}",
         headers=user1_headers,
@@ -311,8 +330,17 @@ def test_reports_images_confidentiality_and_dashboard(isolated_env):
     )
     assert upd.status_code == 200
     assert upd.json()["item_name"] == "Black Fossil Leather Wallet"
+    assert client.get(f"/api/reports/lost/{lost_id}").json()["item_name"] == "Black Fossil Leather Wallet"
 
-    # 20. Dashboard statistics accuracy
+    upd_found = client.patch(
+        f"/api/reports/found/{found_id}",
+        headers=user2_headers,
+        json={"item_name": "Dark Bifold Wallet (Verified)"},
+    )
+    assert upd_found.status_code == 200
+    assert client.get(f"/api/reports/found/{found_id}").json()["item_name"] == "Dark Bifold Wallet (Verified)"
+
+    # 20. Dashboard statistics accuracy & public schema isolation
     stats = client.get("/api/dashboard/stats")
     assert stats.status_code == 200
     sdata = stats.json()
@@ -321,12 +349,24 @@ def test_reports_images_confidentiality_and_dashboard(isolated_env):
     assert sdata["total_ai_matches"] == 0
     assert sdata["total_recovered_items"] == 0
     assert len(sdata["recent_reports"]) == 2
+    for rec in sdata["recent_reports"]:
+        assert "confidential_details" not in rec
+        assert "storage_location" not in rec
+        assert "contact_preference" not in rec
 
-    # 17. Report deletion cleans up stored image
+    # 17. Report deletion cleans up stored image and cascade-deletes confidential details
     del_found = client.delete(f"/api/reports/found/{found_id}", headers=user2_headers)
     assert del_found.status_code == 200
     assert list(upload_dir.iterdir()) == []
     assert client.get(f"/api/reports/found/{found_id}").status_code == 404
+    _, SessionMaker, _ = isolated_env
+    with SessionMaker() as db:
+        assert (
+            db.query(ConfidentialOwnershipDetail)
+            .filter(ConfidentialOwnershipDetail.found_item_id == found_id)
+            .first()
+            is None
+        )
 
 
 def test_notifications_and_admin_rbac(isolated_env):
@@ -379,3 +419,267 @@ def test_notifications_and_admin_rbac(isolated_env):
     admin_stats = client.get("/api/admin/stats", headers=admin_headers)
     assert admin_stats.status_code == 200
     assert admin_stats.json()["total_users"] == 2
+
+
+def test_cookie_csrf_protection_and_lost_image_lifecycle(isolated_env):
+    client, _, upload_dir = isolated_env
+
+    # Register sets HttpOnly access token cookie + readable CSRF cookie
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Cookie Tester",
+            "email": "cookie@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert reg.status_code == 201
+    csrf_token = client.cookies.get("findora_csrf_token")
+    assert csrf_token
+
+    # Cookie-authenticated state-changing requests WITHOUT X-CSRF-Token must fail with 403
+    no_csrf_patch = client.patch("/api/auth/me", json={"full_name": "Blocked"})
+    assert no_csrf_patch.status_code == 403
+
+    bad_csrf_post = client.post(
+        "/api/reports/lost",
+        headers={"X-CSRF-Token": "invalid-csrf-token"},
+        data={
+            "item_name": "Test Keys",
+            "category": "Keys",
+            "description": "Silver keys misplaced near main gate.",
+            "colour": "Silver",
+            "last_seen_location": "Main Gate",
+            "date_lost": "2026-12-08",
+            "time_lost": "12:00",
+            "contact_preference": "In-App Notification",
+        },
+    )
+    assert bad_csrf_post.status_code == 403
+
+    # With valid X-CSRF-Token and real PNG image, lost report succeeds and image persists
+    valid_create = client.post(
+        "/api/reports/lost",
+        headers={"X-CSRF-Token": csrf_token},
+        data={
+            "item_name": "Purple Notebook",
+            "category": "Books",
+            "description": "Hardcover purple notebook left in lecture hall.",
+            "colour": "Purple",
+            "last_seen_location": "Lecture Hall 2",
+            "date_lost": "2026-12-08",
+            "time_lost": "12:30",
+            "contact_preference": "In-App Notification",
+        },
+        files={"image": ("notebook.png", _make_png_bytes(), "image/png")},
+    )
+    assert valid_create.status_code == 201, valid_create.text
+    created = valid_create.json()
+    assert created["image_url"].startswith("/api/uploads/")
+
+    # Confirm image stays accessible across subsequent GET requests
+    assert client.get(f"/api/reports/lost/{created['id']}").json()["image_url"] == created["image_url"]
+    assert client.get(created["image_url"]).status_code == 200
+    assert len(list(upload_dir.iterdir())) == 1
+
+    # Delete with valid CSRF token removes DB record and file
+    deleted = client.delete(
+        f"/api/reports/lost/{created['id']}",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert deleted.status_code == 200
+    assert list(upload_dir.iterdir()) == []
+
+
+def test_validation_edge_cases_cors_webp_search_and_cli(isolated_env, monkeypatch):
+    client, SessionMaker, upload_dir = isolated_env
+
+    # Invalid email & weak password validation
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"full_name": "Bad", "email": "not-an-email", "password": "StrongPass123!"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/auth/register",
+            json={"full_name": "Weak", "email": "weak@example.com", "password": "123"},
+        ).status_code
+        == 422
+    )
+    # Unknown account login
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "unknown@example.com", "password": "StrongPass123!"},
+        ).status_code
+        == 401
+    )
+
+    # Registration attempting to inject role='admin' still assigns 'user' and sets HttpOnly SameSite cookie
+    reg_res = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Standard User",
+            "email": "std@example.com",
+            "password": "StrongPass123!",
+            "role": "admin",
+        },
+    )
+    assert reg_res.status_code == 201
+    assert reg_res.json()["user"]["role"] == "user"
+    set_cookie_headers = reg_res.headers.get_list("set-cookie")
+    auth_cookie_header = next(h for h in set_cookie_headers if "findora_access_token=" in h)
+    assert "httponly" in auth_cookie_header.lower()
+    assert "samesite=lax" in auth_cookie_header.lower()
+    headers = {"Authorization": f"Bearer {reg_res.json()['access_token']}"}
+
+    # Inactive account rejection (403)
+    with SessionMaker() as db:
+        u = db.query(User).filter(User.email == "std@example.com").first()
+        u.is_active = False
+        db.commit()
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "std@example.com", "password": "StrongPass123!"},
+        ).status_code
+        == 403
+    )
+    with SessionMaker() as db:
+        u = db.query(User).filter(User.email == "std@example.com").first()
+        u.is_active = True
+        db.commit()
+
+    # Restricted CORS check
+    evil_cors = client.get("/api/health", headers={"Origin": "https://evil.example.com"})
+    assert evil_cors.headers.get("access-control-allow-origin") is None
+    good_cors = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
+    assert good_cors.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    # WEBP upload + fake image extension + oversized dimension + traversal rejection
+    webp_buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (16, 185, 129)).save(webp_buf, format="WEBP")
+    webp_res = client.post(
+        "/api/reports/lost",
+        headers=headers,
+        data={
+            "item_name": "Green Umbrella",
+            "category": "Accessories",
+            "description": "Compact green umbrella left near auditorium.",
+            "colour": "Green",
+            "last_seen_location": "Auditorium",
+            "date_lost": "2026-12-06",
+            "time_lost": "14:00",
+            "contact_preference": "In-App Notification",
+        },
+        files={"image": ("umbrella.webp", webp_buf.getvalue(), "image/webp")},
+    )
+    assert webp_res.status_code == 201, webp_res.text
+    assert webp_res.json()["image_url"].endswith(".webp")
+
+    # Fake .jpg extension with invalid binary payload
+    assert (
+        client.post(
+            "/api/reports/lost",
+            headers=headers,
+            data={
+                "item_name": "Fake Pic",
+                "category": "Other",
+                "description": "Testing fake image binary rejection.",
+                "colour": "Red",
+                "last_seen_location": "Hall",
+                "date_lost": "2026-12-06",
+                "time_lost": "14:00",
+                "contact_preference": "In-App Notification",
+            },
+            files={"image": ("evil.jpg", b"not-a-real-jpeg", "image/jpeg")},
+        ).status_code
+        == 400
+    )
+
+    # Oversized dimension (> 8000 px) rejection
+    huge_buf = io.BytesIO()
+    Image.new("1", (8500, 10), 1).save(huge_buf, format="PNG")
+    assert (
+        client.post(
+            "/api/reports/lost",
+            headers=headers,
+            data={
+                "item_name": "Huge Dimension",
+                "category": "Other",
+                "description": "Testing oversized image dimension rejection.",
+                "colour": "White",
+                "last_seen_location": "Hall",
+                "date_lost": "2026-12-06",
+                "time_lost": "14:00",
+                "contact_preference": "In-App Notification",
+            },
+            files={"image": ("huge.png", huge_buf.getvalue(), "image/png")},
+        ).status_code
+        == 400
+    )
+
+    # Path traversal on image serving returns 404
+    assert client.get("/api/uploads/..%2F.env").status_code == 404
+
+    # Add second found report for pagination, date range, sorting, and duplicate match checks
+    found_res = client.post(
+        "/api/reports/found",
+        headers=headers,
+        data={
+            "item_name": "Silver Keyring",
+            "category": "Keys",
+            "description": "Silver keyring recovered near sports track.",
+            "found_location": "Sports Track",
+            "date_found": "2026-12-08",
+            "time_found": "09:00",
+            "item_condition": "Good",
+            "storage_location": "Desk B",
+            "confidential_details": "Engraved initials B.V. on tag",
+        },
+    )
+    assert found_res.status_code == 201
+
+    # Search, date range, pagination, sort, empty result, invalid param
+    page1 = client.get("/api/reports", params={"page": 1, "page_size": 1, "sort": "oldest"})
+    assert page1.status_code == 200
+    assert page1.json()["total"] == 2
+    assert page1.json()["total_pages"] == 2
+    assert len(page1.json()["items"]) == 1
+
+    date_filtered = client.get(
+        "/api/reports",
+        params={"date_from": "2026-12-07", "date_to": "2026-12-08", "q": "sports track"},
+    )
+    assert date_filtered.status_code == 200
+    assert date_filtered.json()["total"] == 1
+    assert date_filtered.json()["items"][0]["item_name"] == "Silver Keyring"
+
+    empty_search = client.get("/api/reports", params={"q": "nonexistent_xyz_item"})
+    assert empty_search.status_code == 200
+    assert empty_search.json()["total"] == 0
+
+    assert client.get("/api/reports", params={"item_type": "invalid_type"}).status_code == 422
+
+    # Duplicate match pair constraint in SQLite
+    with SessionMaker() as db:
+        m1 = Match(lost_item_id=webp_res.json()["id"], found_item_id=found_res.json()["id"])
+        db.add(m1)
+        db.commit()
+        m2 = Match(lost_item_id=webp_res.json()["id"], found_item_id=found_res.json()["id"])
+        db.add(m2)
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    # Admin CLI create_admin and promote_admin in isolated test DB
+    monkeypatch.setattr(admin_cli, "SessionLocal", SessionMaker)
+    monkeypatch.setattr(admin_cli, "init_db", lambda: None)
+    admin_cli.create_admin("CLI Admin", "cli_admin@example.com", "AdminPass123!")
+    admin_cli.promote_admin("std@example.com")
+    with SessionMaker() as db:
+        assert db.query(User).filter(User.email == "cli_admin@example.com").first().role == "admin"
+        assert db.query(User).filter(User.email == "std@example.com").first().role == "admin"

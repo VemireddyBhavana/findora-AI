@@ -17,6 +17,7 @@ ALLOWED_FORMATS = {
     "WEBP": "webp",
 }
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_IMAGE_DIMENSION = 8000
 SAFE_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp)$")
 
 
@@ -53,6 +54,11 @@ async def validate_and_save_image(file: UploadFile) -> str:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Unsupported image binary format. Accepted: JPG, PNG, WEBP.",
+                )
+            if img.width > MAX_IMAGE_DIMENSION or img.height > MAX_IMAGE_DIMENSION:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Image dimensions exceed maximum allowed ({MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}).",
                 )
 
             # Transpose per EXIF orientation before creating a clean copy without EXIF/GPS metadata.
